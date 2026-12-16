@@ -3,26 +3,32 @@ import { validationErrorHandler } from "../../../middleware/validation-handler.j
 
 export const registerValidation = [
   body("firstName")
+    .trim()
     .notEmpty()
     .withMessage("First name is required")
     .isString()
     .withMessage("First name must be a string")
+    .bail()
     .isLength({ min: 3 })
     .withMessage("First name must be at least 3 characters long"),
   body("lastName")
+    .trim()
     .notEmpty()
     .withMessage("Last name is required")
     .isString()
     .withMessage("Last name must be a string")
+    .bail()
     .isLength({ min: 3 })
     .withMessage("Last name must be at least 3 characters long"),
   body("email")
     .notEmpty()
     .withMessage("Email is required")
+    .bail()
     .isEmail()
     .withMessage("A valid email address is required")
     .normalizeEmail(),
   body("password")
+    .trim()
     .notEmpty()
     .withMessage("Password is required")
     .isLength({ min: 6 })
