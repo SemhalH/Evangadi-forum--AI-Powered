@@ -1,18 +1,43 @@
 # Dependencies
 node_modules/
-**/node_modules/
+jspm_packages/
 
-# Environment variables
+# Environment variables & secrets
 .env
-.env.*
-!.env.example
+.env.local
+.env.*.local
 
-# Build files
+# Production build & distribution output
 dist/
 build/
+out/
 
-# Logs
+# Logs & debugging
+logs/
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
-package-lock.json
+# Uploaded user files (if using multer locally)
 uploads/
+
+# Caches & temporary files
+.npm
+.eslintcache
+.cache/
+.tmp/
+coverage/
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+#robel use to test the connection
+test-gemini.mjs
