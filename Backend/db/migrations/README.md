@@ -133,7 +133,7 @@ This adds only `users.avatar_url` and `users.bio`. It is safe to run more than o
 
 ## Moderation report and audit hardening
 
-Existing databases must apply, in this order (after 007 and `008_answer_comments.sql`):
+Existing databases must apply these hardening migrations in order after migration 003 (which creates the reports and moderation audit tables):
 
 ```text
 backend/db/migrations/009_admin_moderation_hardening.sql
@@ -152,11 +152,7 @@ backend/db/migrations/011_audit_actor_restrict.sql
   who has audit entries cannot be deleted: ban the account instead. (The application
   never deletes users.)
 
-These files were first published as `008_admin_moderation_hardening.sql` and
-`009_audit_append_only.sql`; they were renumbered because `008_answer_comments.sql`
-already used 008. The project has no migration-tracking table, so nothing records the
-old names. All three files are **safe to run again**, so a database that ran the old
-files can simply run 009–011.
+The SQL files retain comments about their earlier names. The earlier `008_answer_comments.sql` is not present in this checkout and is not a prerequisite for these hardening changes; the current files are 009–011. The project has no migration-tracking table, so nothing records which files have run. Migrations 009–011 are safe to run again; do not assume every older migration is repeatable.
 
 **Privileges:** ALTER, INDEX, REFERENCES and TRIGGER on the forum database. When
 binary logging is on (`SELECT @@log_bin` returns 1), MySQL 5.7 also needs SUPER for
