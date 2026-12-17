@@ -1,0 +1,108 @@
+/* Knowledge Base page (/rag-documents) — ui-designs/rag-documents. */
+
+.ragDocuments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+/* Intro card */
+.ragDocuments__hero {
+  padding: var(--spacing-xl);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+}
+
+.ragDocuments__eyebrow {
+  margin-bottom: var(--spacing-xs);
+  color: var(--primary-dark);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ragDocuments__title {
+  margin-bottom: var(--spacing-sm);
+  font-size: clamp(1.75rem, 3vw, var(--text-3xl));
+  letter-spacing: -0.025em;
+}
+
+.ragDocuments__description {
+  max-width: 42rem;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+}
+
+/* Page-level load error (design: full-width red bar above the panels). */
+.ragDocuments__errorBanner {
+  padding: 0.625rem var(--spacing-md);
+  color: var(--error);
+  background-color: var(--error-light);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+/* Library (left) + workspace (right) */
+.ragDocuments__columns {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-lg);
+}
+
+.ragDocuments__workspace {
+  padding: var(--spacing-lg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Muted dashed box used for the prompt and not-ready messages. */
+.ragDocuments__notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-2xl) var(--spacing-xl);
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  background-color: var(--surface-container-low);
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-lg);
+}
+
+.ragDocuments__notice p {
+  margin: 0;
+}
+
+.ragDocuments__notice strong {
+  color: var(--text-primary);
+}
+
+.ragDocuments__notice--failed {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.ragDocuments__failureReason {
+  color: var(--error);
+}
+
+/* READY document: reader, then semantic search (then Ask with AI). */
+.ragDocuments__readyWorkspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+@media (max-width: 960px) {
+  .ragDocuments__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
