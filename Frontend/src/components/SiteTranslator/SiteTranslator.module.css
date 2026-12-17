@@ -1,0 +1,166 @@
+.translator {
+  position: fixed;
+  z-index: 1000;
+  /* Top-right, so it never sits on the AI Assistant launcher (bottom-right).
+     SiteTranslator.jsx moves it just under the page header when there is one
+     (inline `top`); a position the person dragged it to is also inline. */
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  width: min(19rem, calc(100vw - 1rem));
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.3rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.65rem;
+  background: #fff;
+  box-shadow: 0 5px 18px rgb(15 23 42 / 16%);
+  font: 0.72rem/1.25 system-ui, sans-serif;
+}
+
+.collapsed {
+  width: fit-content;
+  padding: 0.2rem;
+}
+
+.dragHandle {
+  display: flex;
+  flex: 1 0 100%;
+  min-height: 1.8rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.3rem;
+  color: #475569;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.dragHandle:active {
+  cursor: grabbing;
+}
+
+.status {
+  color: #64748b;
+  font-size: 0.66rem;
+}
+
+.collapsedHandle {
+  flex-basis: auto;
+}
+
+.language select,
+.button,
+.originalButton,
+.collapseButton {
+  min-height: 1.65rem;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.4rem;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.button {
+  border-color: #f97316;
+  background: #f97316;
+  color: #fff;
+  font-weight: 600;
+}
+
+.originalButton {
+  color: #475569;
+}
+
+.retryButton {
+  min-height: 1.65rem;
+  padding: 0.2rem 0.45rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: #fff1e8;
+  color: #c2410c;
+  font: inherit;
+  font-weight: 600;
+}
+
+.collapseButton {
+  display: grid;
+  width: 1.65rem;
+  min-height: 1.65rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+}
+
+.indicator {
+  display: flex;
+  min-height: 1.85rem;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  color: #334155;
+  font-weight: 600;
+}
+
+.button:disabled,
+.originalButton:disabled,
+.language select:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.language {
+  flex: 1 1 5rem;
+}
+
+.language select {
+  width: 100%;
+}
+
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #334155;
+  font-weight: 600;
+}
+
+.error {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  max-width: 20rem;
+  padding: 0.45rem;
+  border-radius: 0.4rem;
+  background: #fff;
+  color: #b42318;
+  box-shadow: 0 2px 10px #0002;
+}
+
+.notice {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0 0.3rem 0.15rem;
+  color: #b42318;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 480px) {
+  .translator {
+    right: 0.5rem;
+  }
+}
