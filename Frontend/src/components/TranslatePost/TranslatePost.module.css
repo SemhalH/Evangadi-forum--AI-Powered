@@ -1,0 +1,122 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #667085;
+  font-size: 0.76rem;
+}
+
+
+.controls select {
+  min-height: 24px;
+  padding: 0.2rem 1.35rem 0.2rem 0.4rem;
+  border: 1px solid #e4e7ec;
+  border-radius: 6px;
+  background: #f3f4f6;
+  color: #344054;
+  box-shadow: 0 1px 4px rgb(16 24 40 / 10%);
+  font: inherit;
+  font-size: 0.68rem;
+}
+
+.controls button {
+  min-height: 24px;
+  padding: 0.2rem 0.48rem;
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #ff9b45, #f47721);
+  color: #fff;
+  box-shadow: 0 2px 5px rgb(244 119 33 / 25%);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.controls button:hover:not(:disabled) {
+  box-shadow: 0 3px 7px rgb(244 119 33 / 32%);
+  transform: translateY(-1px);
+}
+
+
+.controls button:focus-visible,
+.controls select:focus-visible {
+  outline: 3px solid rgb(244 119 33 / 28%);
+  outline-offset: 2px;
+}
+
+.controls button:disabled,
+.controls select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.translation {
+  width: min(420px, calc(100vw - 3rem));
+  margin-top: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #eceef1;
+  border-radius: 9px;
+  background: #f8f9fb;
+  color: #344054;
+}
+
+.label {
+  margin: 0 0 0.35rem;
+  color: #7b8492;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.text {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.text > * {
+  margin: 0 0 0.5rem;
+}
+
+.text > *:last-child {
+  margin-bottom: 0;
+}
+
+.text h3 {
+  font-size: 0.95rem;
+}
+
+.text ul,
+.text ol {
+  padding-left: 1.25rem;
+}
+
+.text pre {
+  overflow-x: auto;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  background: #eceef1;
+}
+
+.error {
+  margin: 0.4rem 0 0;
+  color: #b42318;
+  font-size: 0.75rem;
+}
