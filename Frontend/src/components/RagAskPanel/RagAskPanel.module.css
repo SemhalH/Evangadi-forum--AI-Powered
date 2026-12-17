@@ -1,0 +1,327 @@
+/* "Ask with AI" section (designs: rag-preview-loading, rag-ask-error). */
+
+.ragAsk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--border);
+}
+
+.ragAsk__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.ragAsk__title {
+  font-size: var(--text-lg);
+  font-weight: var(--font-semibold);
+  color: var(--text-primary);
+}
+
+.ragAsk__subtitle {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.ragAsk__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.ragAsk__label {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+}
+
+.ragAsk__textarea {
+  width: 100%;
+  min-height: 5rem;
+  padding: 0.625rem 0.875rem;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  resize: vertical;
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.ragAsk__textarea::placeholder {
+  color: var(--text-placeholder);
+}
+
+.ragAsk__textarea:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: var(--shadow-focus);
+}
+
+.ragAsk__textarea[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.ragAsk__validation {
+  color: var(--error);
+  font-size: var(--text-xs);
+}
+
+.ragAsk__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: 2.25rem;
+  padding: 0.5rem var(--spacing-md);
+  color: var(--text-inverse);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  background-color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.ragAsk__button:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.ragAsk__button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ragAsk__button:focus-visible,
+.ragAsk__chip--link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Design: full-width red bar ("Could not get an answer."). */
+.ragAsk__error {
+  padding: 0.625rem var(--spacing-md);
+  color: var(--error);
+  background-color: var(--error-light);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ragAsk__status {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Answer card */
+.ragAsk__answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  background-color: var(--surface-container-low);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-lg);
+}
+
+/* No citations: neutral accent instead of the brand colour. */
+.ragAsk__answer--noSources {
+  border-left-color: var(--border-hover);
+}
+
+.ragAsk__answerLabel,
+.ragAsk__sourcesLabel {
+  color: var(--primary-dark);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ragAsk__sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--border);
+}
+
+.ragAsk__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ragAsk__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.625rem;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.ragAsk__chip--link {
+  color: var(--primary-dark);
+  border-color: rgba(249, 115, 22, 0.35);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.ragAsk__chip--link:hover {
+  background-color: var(--primary-light);
+  border-color: var(--primary);
+}
+
+.ragAsk__noSources {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-style: italic;
+}
+
+/* Multi-document AI analysis scope */
+
+.ragAsk__scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md);
+  background-color: var(--surface-container-low);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ragAsk__scope strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.ragAsk__scopeList {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+/* Cross-document citation cards */
+
+.ragAsk__sourceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.ragAsk__sourceCard {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  width: 100%;
+  padding: var(--spacing-md);
+  color: var(--text-primary);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.ragAsk__sourceCard:hover:not(:disabled) {
+  border-color: var(--primary);
+  background-color: var(--surface-hover);
+}
+
+.ragAsk__sourceCard:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.ragAsk__sourceCard:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ragAsk__sourceCard svg {
+  flex-shrink: 0;
+  color: var(--primary);
+}
+
+.ragAsk__sourceDetails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ragAsk__sourceDetails strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+/* Visible AI request progress */
+
+.ragAsk__loading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  background-color: var(--surface-container-low);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.ragAsk__loading strong {
+  color: var(--text-primary);
+}
+
+.ragAsk__spinner {
+  flex-shrink: 0;
+  animation: ragAskSpin 1s linear infinite;
+}
+
+@keyframes ragAskSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ragAsk__spinner {
+    animation: none;
+  }
+}
