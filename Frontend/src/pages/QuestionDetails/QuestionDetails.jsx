@@ -838,8 +838,8 @@ function QuestionDetailsContent({ questionHash }) {
                   id={`${editFormId}-content-help`}
                   className={styles.questionDetails__editHelp}
                 >
-                  Describe the problem and what you tried. Markdown is
-                  supported (at least {QUESTION_CONTENT_MIN} characters).
+                  Describe the problem and what you tried. Markdown is supported
+                  (at least {QUESTION_CONTENT_MIN} characters).
                 </p>
                 <div
                   className={`${styles.questionDetails__editor} ${
@@ -1189,7 +1189,6 @@ function QuestionDetailsContent({ questionHash }) {
                         </>
                       )}
                   </footer>
-                  <AnswerComments answerId={answer.id} />
                 </article>
               ))}
             </div>
