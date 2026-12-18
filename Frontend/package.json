@@ -8,9 +8,8 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest --run",
-    "test:watch": "vitest",
-    "test:ui": "vitest --ui"
+    "test": "node --test",
+    "test:watch": "node --test --watch"
   },
   "dependencies": {
     "axios": "^1.15.0",
