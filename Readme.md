@@ -1,6 +1,13 @@
+
 # Evangadi Forum
 
 A full-stack learning community for asking technical questions, sharing answers, and studying course materials. The project combines a conventional Q&A forum with semantic discovery, AI writing support, private PDF libraries, and multi-document retrieval-augmented generation (RAG).
+
+## Live Demo
+
+🚀 **Live Website:** [Visit Evangadi Forum](YOUR_LIVE_DEMO_URL)
+
+> The live demo link will be available soon.
 
 ## Contents
 
@@ -61,7 +68,7 @@ The repository contains two independently installed applications: a React/Vite f
 | Data | MySQL, mysql2/promise |
 | Identity | bcryptjs, JWT, one-time email tokens |
 | AI and documents | Google GenAI SDK, Gemini embeddings/text generation, pdf-parse, Multer |
-| Email | Brevo transactional email API |
+| Email | Nodemailer with Gmail SMTP (or another SMTP provider) |
 | Automated checks | Node built-in test runner, ESLint, Vite production build |
 
 ## Project structure
@@ -94,7 +101,7 @@ ai-powered-evangadi-forum/
 - Node.js compatible with the Vite version in the frontend package, and npm.
 - MySQL (the schema uses InnoDB, JSON columns, full-text search, and foreign keys).
 - A Google Gemini API key for embeddings and AI features.
-- A Brevo API key and verified sender for real verification/reset email delivery. These are required for the normal email flows; local development can still be configured with a mail test setup.
+- SMTP credentials for real verification/reset email delivery. The project uses Nodemailer; Gmail SMTP can be configured with a Google App Password. Email verification is configurable and can be made optional according to the backend configuration.
 
 ### Install packages
 
@@ -110,6 +117,8 @@ Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `fr
 
 ## Database setup
 
+The application uses MySQL through `mysql2`. A hosted MySQL-compatible service such as Seemi Cloud can be used instead of a local MySQL server, provided the service permits remote connections and its TLS requirements are configured in the backend connection settings. Use the host, port, database name, username, and password supplied by the database provider; do not commit these credentials.
+
 Create a new development database, then import the schema from the repository root:
 
 ```sql
@@ -124,11 +133,25 @@ mysql -u <mysql-user> -p evangadi_forum < backend/db/schema.sql
 
 For an existing installation, apply the required numbered migrations in order according to [the migration guide](backend/db/migrations/README.md). Back up the database first. The project does not currently maintain an automatic migration runner or migration-history table.
 
-The administrator account is not seeded automatically. Create a regular account, then promote it through a controlled database operation, for example:
+### Setting up the first administrator
+
+The administrator account is not seeded automatically. First register the intended administrator account through the application. Connect to the same database used by the backend and verify that the account exists:
 
 ```sql
-UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';
+SELECT user_id, email, role
+FROM users
+WHERE email = 'admin@example.com';
 ```
+
+If the query returns exactly the intended account, promote it:
+
+```sql
+UPDATE users
+SET role = 'admin'
+WHERE email = 'admin@example.com';
+```
+
+Verify the role afterward. Run this only against the correct database. Log out and sign in again so the account receives a fresh access token with the updated role. Never put database credentials in this README or commit them to the repository.
 
 ## Configuration
 
@@ -142,7 +165,9 @@ The complete documented variable lists and defaults are in [`backend/.env.exampl
 | `FRONTEND_URL` | Frontend origin and base for links in verification/reset emails. |
 | `CORS_ALLOWED_ORIGINS` | Optional comma-separated browser origins; in production configure the real site origin. |
 | `GEMINI_API_KEY` | Server-side Gemini credential for embeddings and text generation. |
-| `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` | Email delivery and verified sender. |
+| `EMAIL_USER`, `EMAIL_PASSWORD` | SMTP account credentials. For Gmail, use a Google App Password rather than your normal account password. |
+| `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` | Sender address and display name for outgoing email. |
+| `MAIL_TIMEOUT_MS` | Maximum time allowed for an SMTP delivery attempt. |
 | `GEMINI_EMBEDDING_MODEL`, `GEMINI_TEXT_MODEL`, `GEMINI_CHAT_MODEL` | AI models; chat model falls back to the text model. |
 | `RAG_UPLOAD_DIR`, `RAG_MAX_UPLOAD_MB`, `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP` | PDF storage and chunking configuration. See the example for safety caps and thresholds. |
 | `VITE_API_BASE_URL` | Frontend API URL, normally `http://localhost:3777`. |
@@ -165,7 +190,7 @@ cd frontend
 npm run dev
 ```
 
-Open the Vite URL (usually `http://localhost:5173`). The API defaults to `http://localhost:3777`. The backend checks its database connection before accepting requests. Registering sends a verification email; configure Brevo or an appropriate local mail test service to exercise that flow.
+Open the Vite URL (usually `http://localhost:5173`). The API defaults to `http://localhost:3777`. The backend checks its database connection before accepting requests. Email delivery uses the configured SMTP provider. Configure SMTP credentials to test verification and password-reset emails; automated tests use a fake mail transport.
 
 For a production frontend bundle, run `npm run build` in `frontend`; `npm run preview` serves that build locally.
 
@@ -190,7 +215,7 @@ Lists use validated pagination where supported. API errors are JSON and generall
 
 - Passwords are hashed; verification and reset tokens are random, single-use, expiring values stored as hashes.
 - Protected APIs enforce authentication and role checks. RAG documents are private and checked for ownership; only profile avatars are served as static uploads.
-- Gemini and Brevo credentials remain on the backend. Text sent to a third-party AI provider should not contain secrets or sensitive personal data.
+- Gemini and SMTP credentials remain on the backend. Text sent to a third-party AI provider should not contain secrets or sensitive personal data.
 - Rate limits protect email-link, chat, and translation workflows, but current counters are held in process memory. Multi-instance deployments need a shared limiter store.
 - Audit records are protected by database triggers and actor foreign-key rules in the current schema/migrations.
 - Upload files and the MySQL database contain user data. Production deployments need persistent private storage, backups, retention policies, and access-controlled operations.
@@ -209,7 +234,7 @@ npm run lint
 npm run build
 ```
 
-Backend and frontend tests use Node's built-in test runner. Frontend tests focus on extracted logic; they do not render the React screens or replace a browser/end-to-end check. Automated tests use fakes for external services and do not verify live Gemini or Brevo delivery.
+Backend and frontend tests use Node's built-in test runner. Frontend tests focus on extracted logic; they do not render the React screens or replace a browser/end-to-end check. Automated tests use fakes for external services and do not verify live Gemini or SMTP delivery.
 
 ## Known limitations
 
@@ -219,7 +244,7 @@ Backend and frontend tests use Node's built-in test runner. Frontend tests focus
 - Chat history is retained until deleted; the API supports rename/archive, but the UI does not expose every management action. The API caps history/message retrieval; inspect chat service limits before changing retention expectations.
 - The document library and admin document list are not paginated. PDF parsing quality depends on extractable text; scanned/image-only PDFs need OCR, which is not currently included.
 - There is no migration runner, migration ledger, automated seed system, or production deployment manifest in this repository.
-- Email delivery requires a correctly configured Brevo sender and should be verified in the deployment environment.
+- Email delivery requires correctly configured SMTP credentials and should be verified in the deployment environment.
 
 ## Improvement ideas
 
