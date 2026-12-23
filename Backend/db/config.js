@@ -4,12 +4,24 @@ dotenv.config();
 import mysql from "mysql2/promise";
 
 // Create a reusable MySQL connection pool
+// export const db = mysql.createPool({
+//   host: process.env.DB_HOST || "localhost",
+//   user: process.env.DB_USER || "root",
+//   password: process.env.DB_PASS || "",
+//   database: process.env.DB_NAME || "evangadi_forum",
+//   port: Number(process.env.DB_PORT || 3306),
+// });
 export const db = mysql.createPool({
-  host: process.env.DB_HOST || "localhost",
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASS || "",
-  database: process.env.DB_NAME || "evangadi_forum",
-  port: Number(process.env.DB_PORT || 3306),
+  host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT || 4000),
+  user: process.env.DB_USER,
+  password: process.env.DB_PASS,
+  database: process.env.DB_NAME,
+  ssl: {
+    minVersion: "TLSv1.2",
+  },
+  waitForConnections: true,
+  connectionLimit: 10,
 });
 
 // Validate SQL parameters

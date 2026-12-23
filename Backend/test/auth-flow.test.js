@@ -2,28 +2,94 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import express from "express";
 import { createAuthMemoryDb } from "../test-support/auth-memory-db.js";
-import { startFakeBrevo } from "../test-support/fake-brevo.js";
+import { setMailTransportForTests } from "../src/utils/mail/mailer.js";
 
 // ---------------------------------------------------------------------------
-// Environment, set BEFORE the app is imported. Email goes to a local fake of
-// Brevo, never to the real service (the mailer also refuses to leave this
-// machine while a test runner is active). Limits are high here; the limits
-// themselves are tested in auth-endpoints-rate-limit.test.js.
+// Environment and fake SMTP transport. Email is captured locally and never
+// sent to a real email provider during tests.
 // ---------------------------------------------------------------------------
-const fake = await startFakeBrevo({ apiKey: "test-brevo-key" });
 const FRONTEND = "https://forum.example.test";
+
+const fake = {
+  messages: [],
+  attempts: [],
+  mode: "ok",
+
+  reset() {
+    this.messages = [];
+    this.attempts = [];
+    this.mode = "ok";
+  },
+
+  setMode(mode) {
+    this.mode = mode;
+  },
+
+  get requests() {
+    return this.messages.map((message) => ({
+      body: {
+        to: [
+          {
+            email:
+              typeof message.to === "string" ? message.to : message.to?.address,
+          },
+        ],
+        subject: message.subject,
+        textContent: message.text || "",
+        htmlContent: message.html || "",
+      },
+    }));
+  },
+
+  async sendMail(message) {
+    // Record every attempt, including failed attempts.
+    this.attempts.push(message);
+
+    if (this.mode === "hang") {
+      return new Promise(() => {});
+    }
+
+    if (this.mode !== "ok") {
+      const error = new Error("Fake SMTP failure");
+
+      if (this.mode === "401") {
+        error.responseCode = 535;
+      } else if (this.mode === "429") {
+        error.responseCode = 450;
+      } else {
+        error.responseCode = 550;
+      }
+
+      throw error;
+    }
+
+    // Only successful deliveries are recorded as messages.
+    this.messages.push(message);
+
+    return {
+      messageId: `<${this.messages.length}@fake-smtp.test>`,
+    };
+  },
+};
+
 Object.assign(process.env, {
+  NODE_ENV: "test",
   JWT_SECRET: "auth-flow-test-secret",
-  BREVO_API_KEY: "test-brevo-key",
-  BREVO_API_URL: fake.url,
-  MAIL_FROM_EMAIL: "no-reply@forum.example.test",
+  EMAIL_USER: "test-sender@example.com",
+  EMAIL_PASSWORD: "test-password",
+  MAIL_FROM_EMAIL: "test-sender@example.com",
+  MAIL_FROM_NAME: "Evangadi Forum",
   FRONTEND_URL: FRONTEND,
   MAIL_TIMEOUT_MS: "2000",
   AUTH_RATE_LIMIT_IP_MAX: "100000",
   AUTH_RATE_LIMIT_EMAIL_MAX: "100000",
   AUTH_RATE_LIMIT_TOKEN_MAX: "100000",
 });
+
 delete process.env.TRUST_PROXY;
+
+// Register the fake before importing the application routes.
+setMailTransportForTests(fake);
 
 const { db } = await import("../db/config.js");
 const { mainRouter } = await import("../src/api/routes.js");
@@ -53,7 +119,7 @@ const base = `http://127.0.0.1:${server.address().port}/api`;
 let logged = [];
 const allLogged = [];
 const consoleOriginals = {};
-const secretsSeen = new Set(["test-brevo-key"]);
+const secretsSeen = new Set(["test-password"]);
 before(() => {
   for (const name of ["error", "warn", "log", "info"]) {
     consoleOriginals[name] = console[name];
@@ -71,7 +137,7 @@ after(async () => {
   Object.assign(console, consoleOriginals);
   Object.assign(db, original);
   await new Promise((resolve) => server.close(resolve));
-  await fake.close();
+  setMailTransportForTests(null);
   await db.end();
 
   // The check is only meaningful if a lot was logged and many secrets were seen.
@@ -296,15 +362,21 @@ describe("registration", () => {
     });
 
     test("email not configured at all", async () => {
-      const saved = process.env.BREVO_API_KEY;
-      process.env.BREVO_API_KEY = "";
+      const savedUser = process.env.EMAIL_USER;
+      const savedPassword = process.env.EMAIL_PASSWORD;
+
+      process.env.EMAIL_USER = "";
+      process.env.EMAIL_PASSWORD = "";
+
       try {
         const response = await register();
+
         assert.equal(response.status, 201);
         assert.equal(response.body.verificationEmailSent, false);
         assert.equal(fake.requests.length, 0);
       } finally {
-        process.env.BREVO_API_KEY = saved;
+        process.env.EMAIL_USER = savedUser;
+        process.env.EMAIL_PASSWORD = savedPassword;
       }
     });
 
@@ -1185,7 +1257,7 @@ describe("complete journeys", () => {
     fake.setMode("500");
     await call("/auth/forgot-password", { body: { email: "admin@example.com" } });
     await settle();
-    assert.equal(fake.requests.length, 1, "one attempt, no retry");
+   assert.equal(fake.attempts.length, 1, "one attempt, no retry");
     fake.setMode("ok");
 
     await call("/auth/forgot-password", { body: { email: "admin@example.com" } });
