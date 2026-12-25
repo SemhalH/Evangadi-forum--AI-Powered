@@ -27,10 +27,8 @@ import {
  */
 export const createDocumentController = async (req, res, next) => {
   try {
-    const data = await createDocumentFromUploadService({
-      userId: req.user.id,
-      file: req.file,
-    });
+    const data = await createDocumentFromUploadService(req.user.id, req.file);
+
     res.status(StatusCodes.CREATED).json({
       success: true,
       message:
@@ -143,36 +141,71 @@ const inlineDisposition = (title) => {
  */
 export const getDocumentFileController = async (req, res, next) => {
   try {
-    const { absolutePath, title } = await getDocumentFileService(
+    const { buffer, title } = await getDocumentFileService(
       req.user.id,
       req.params.documentId,
     );
-    res.sendFile(
-      absolutePath,
-      {
-        // Path is already confined to the upload root by resolveStoragePath.
-        dotfiles: "allow",
-        headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": inlineDisposition(title),
-          "X-Content-Type-Options": "nosniff",
-          "Cache-Control": "private, no-store",
-        },
-      },
-      (error) => {
-        if (!error) return;
-        if (res.headersSent) {
-          // Stream broke mid-transfer: nothing more can be sent safely.
-          console.error("RAG file stream interrupted:", error.message);
-          return;
-        }
-        next(
-          error.code === "ENOENT" || error.status === 404
-            ? new NotFoundError("Document file not found")
-            : error,
-        );
-      },
-    );
+
+    const headers = {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": inlineDisposition(title),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      "Accept-Ranges": "bytes",
+    };
+
+    const range = req.headers.range;
+
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+
+      if (!match) {
+        res.set("Content-Range", `bytes */${buffer.length}`);
+        return res.status(416).end();
+      }
+
+      let start = match[1] ? Number(match[1]) : null;
+      let end = match[2] ? Number(match[2]) : null;
+
+      if (start === null) {
+        const suffixLength = end;
+        start = Math.max(buffer.length - suffixLength, 0);
+        end = buffer.length - 1;
+      } else {
+        end =
+          end === null ? buffer.length - 1 : Math.min(end, buffer.length - 1);
+      }
+
+      if (
+        !Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        start < 0 ||
+        start >= buffer.length ||
+        start > end
+      ) {
+        res.set("Content-Range", `bytes */${buffer.length}`);
+        return res.status(416).end();
+      }
+
+      const chunk = buffer.subarray(start, end + 1);
+
+      return res
+        .status(206)
+        .set({
+          ...headers,
+          "Content-Range": `bytes ${start}-${end}/${buffer.length}`,
+          "Content-Length": String(chunk.length),
+        })
+        .send(chunk);
+    }
+
+    return res
+      .status(200)
+      .set({
+        ...headers,
+        "Content-Length": String(buffer.length),
+      })
+      .send(buffer);
   } catch (error) {
     next(error);
   }

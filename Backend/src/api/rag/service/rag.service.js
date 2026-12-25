@@ -1,25 +1,20 @@
-import fs from 'fs/promises';
-import path from 'path';
-import { PDFParse } from 'pdf-parse';
-import { db, safeExecute } from '../../../../db/config.js';
+import crypto from "node:crypto";
+import { PDFParse } from "pdf-parse";
+import { db, safeExecute } from "../../../../db/config.js";
 import {
   BadRequestError,
   NotFoundError,
   ServiceUnavailableError,
-} from '../../../utils/errors/index.js';
-import {
-  calculateFileHash,
-  removeUploadedFile,
-  resolveStoragePath,
-} from "../rag.upload.config.js";
+} from "../../../utils/errors/index.js";
+import { calculateFileHash } from "../rag.upload.config.js";
 import {
   answerFromRagChunksService,
   embedDocumentChunks,
   embedSearchQuery,
   isValidEmbedding,
-} from './ragGemini.service.js';
-import { cosineSimilarity as calculateCosineSimilarity } from '../../question/service/vector.service.js';
-
+} from "./ragGemini.service.js";
+import { cosineSimilarity as calculateCosineSimilarity } from "../../question/service/vector.service.js";
+import { supabase, RAG_BUCKET } from "../../../config/supabase.js";
 // -----------------------------------------------------------------------------
 // Configuration
 // -----------------------------------------------------------------------------
@@ -28,22 +23,27 @@ const readIntEnv = (name, fallback, { min = 1 } = {}) => {
   return Number.isInteger(value) && value >= min ? value : fallback;
 };
 
-export const RAG_MAX_PDFS_PER_USER = readIntEnv('RAG_MAX_PDFS_PER_USER', 20);
-export const RAG_MAX_CHUNKS_PER_DOC = readIntEnv('RAG_MAX_CHUNKS_PER_DOC', 1000);
-export const RAG_MIN_TEXT_CHARS = readIntEnv('RAG_MIN_TEXT_CHARS', 50);
+export const RAG_MAX_PDFS_PER_USER = readIntEnv("RAG_MAX_PDFS_PER_USER", 20);
+export const RAG_MAX_CHUNKS_PER_DOC = readIntEnv(
+  "RAG_MAX_CHUNKS_PER_DOC",
+  1000,
+);
+export const RAG_MIN_TEXT_CHARS = readIntEnv("RAG_MIN_TEXT_CHARS", 50);
 
 // Chunk window and overlap (.env: RAG_CHUNK_CHARS / RAG_CHUNK_OVERLAP).
 // Defaults follow create-document.md (1000 chars, 150 overlap).
-const configuredChunkChars = readIntEnv('RAG_CHUNK_CHARS', 1000);
-const configuredChunkOverlap = readIntEnv('RAG_CHUNK_OVERLAP', 150, { min: 0 });
+const configuredChunkChars = readIntEnv("RAG_CHUNK_CHARS", 1000);
+const configuredChunkOverlap = readIntEnv("RAG_CHUNK_OVERLAP", 150, { min: 0 });
 const chunkSettingsValid = configuredChunkOverlap < configuredChunkChars;
 if (!chunkSettingsValid) {
   console.warn(
-    'RAG_CHUNK_OVERLAP must be smaller than RAG_CHUNK_CHARS; using 1000/150.',
+    "RAG_CHUNK_OVERLAP must be smaller than RAG_CHUNK_CHARS; using 1000/150.",
   );
 }
 export const RAG_CHUNK_CHARS = chunkSettingsValid ? configuredChunkChars : 1000;
-export const RAG_CHUNK_OVERLAP = chunkSettingsValid ? configuredChunkOverlap : 150;
+export const RAG_CHUNK_OVERLAP = chunkSettingsValid
+  ? configuredChunkOverlap
+  : 150;
 
 const DOCUMENT_COLUMNS = `
   document_id, user_id, title, mime_type, storage_path, byte_size,
@@ -51,7 +51,7 @@ const DOCUMENT_COLUMNS = `
 `;
 
 // Same message for "does not exist" and "belongs to someone else".
-const DOCUMENT_NOT_FOUND_MESSAGE = 'Document not found';
+const DOCUMENT_NOT_FOUND_MESSAGE = "Document not found";
 
 // -----------------------------------------------------------------------------
 // Shared helpers
@@ -116,7 +116,7 @@ export async function assertOwnedDocument(userId, documentId) {
  */
 export async function countDocumentsForUser(userId) {
   const rows = await safeExecute(
-    'SELECT COUNT(*) AS total FROM documents WHERE user_id = ?',
+    "SELECT COUNT(*) AS total FROM documents WHERE user_id = ?",
     [userId],
   );
   return Number(rows[0]?.total ?? 0);
@@ -131,7 +131,9 @@ export async function countDocumentsForUser(userId) {
  */
 export async function findDocumentByHashForUser(userId, fileHash) {
   const ownerId = toPositiveInt(userId);
-  const normalizedHash = String(fileHash ?? "").trim().toLowerCase();
+  const normalizedHash = String(fileHash ?? "")
+    .trim()
+    .toLowerCase();
 
   if (!ownerId || !/^[a-f0-9]{64}$/.test(normalizedHash)) {
     return null;
@@ -160,8 +162,11 @@ export async function findDocumentByHashForUser(userId, fileHash) {
  * @returns {object}
  */
 export function toPublicDocument(document) {
-  const { user_id: _userId, storage_path: _storagePath, ...publicFields } =
-    document;
+  const {
+    user_id: _userId,
+    storage_path: _storagePath,
+    ...publicFields
+  } = document;
   return publicFields;
 }
 
@@ -199,14 +204,14 @@ export async function getDocumentMetaService(userId, documentId) {
 export class RagProcessingError extends Error {
   constructor(publicMessage, cause) {
     super(publicMessage);
-    this.name = 'RagProcessingError';
+    this.name = "RagProcessingError";
     this.publicMessage = publicMessage;
     this.cause = cause;
   }
 }
 
 const UNEXPECTED_PROCESSING_MESSAGE =
-  'Document processing failed due to an unexpected error.';
+  "Document processing failed due to an unexpected error.";
 
 /**
  * Read the PDF and return its text page by page (pdf-parse v2).
@@ -214,27 +219,31 @@ const UNEXPECTED_PROCESSING_MESSAGE =
  * @returns {Promise<Array<{ num: number, text: string }>>}
  * @throws {RagProcessingError} unreadable, damaged or password-protected PDF
  */
-export async function extractPdfPages(filePath) {
-  let parser;
+export async function extractPdfPages(fileBuffer) {
+  const parser = new PDFParse({ data: fileBuffer });
+
   try {
-    const data = await fs.readFile(filePath);
-    parser = new PDFParse({ data });
     const result = await parser.getText();
-    return result.pages.map((page) => ({ num: page.num, text: page.text ?? '' }));
+
+    return result.pages.map((page, index) => ({
+      num: page.num || index + 1,
+      text: page.text || "",
+    }));
   } catch (error) {
     throw new RagProcessingError(
-      error?.name === 'PasswordException'
-        ? 'The PDF is password-protected and cannot be processed.'
-        : 'The PDF could not be read. The file may be damaged.',
+      "The PDF could not be read. The file may be damaged.",
       error,
     );
   } finally {
-    await parser?.destroy().catch(() => {});
+    await parser.destroy();
   }
 }
 
 const normalizeWhitespace = (value) =>
-  String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  String(value ?? "")
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /**
  * Split text into overlapping windows of at most `chunkSize` characters.
@@ -253,9 +262,9 @@ export function chunkText(text, { chunkSize, overlap }) {
     overlap < 0 ||
     overlap >= chunkSize
   ) {
-    throw new Error('Invalid chunk settings: need 0 <= overlap < chunkSize');
+    throw new Error("Invalid chunk settings: need 0 <= overlap < chunkSize");
   }
-  const value = String(text ?? '');
+  const value = String(text ?? "");
   const chunks = [];
   let start = 0;
   while (start < value.length) {
@@ -266,8 +275,9 @@ export function chunkText(text, { chunkSize, overlap }) {
     if (end < value.length) {
       // Break at the last space in the back part of the window, but only if
       // the next window still moves forward past the overlap.
-      const earliestBreak = start + Math.max(overlap, Math.floor(chunkSize * 0.6));
-      const spaceAt = value.lastIndexOf(' ', end);
+      const earliestBreak =
+        start + Math.max(overlap, Math.floor(chunkSize * 0.6));
+      const spaceAt = value.lastIndexOf(" ", end);
       if (spaceAt > earliestBreak) end = spaceAt;
     }
 
@@ -278,8 +288,8 @@ export function chunkText(text, { chunkSize, overlap }) {
     // Next window starts `overlap` characters back. If that lands inside a
     // word, move back to the start of the word (still after `start`).
     let nextStart = Math.max(end - overlap, start + 1);
-    if (value[nextStart - 1] !== ' ') {
-      const wordStart = value.lastIndexOf(' ', nextStart - 1) + 1;
+    if (value[nextStart - 1] !== " ") {
+      const wordStart = value.lastIndexOf(" ", nextStart - 1) + 1;
       if (wordStart > start) nextStart = wordStart;
     }
     start = nextStart;
@@ -295,12 +305,16 @@ export function chunkText(text, { chunkSize, overlap }) {
  */
 function joinPages(pages) {
   const ranges = [];
-  let text = '';
+  let text = "";
   for (const page of pages) {
     const pageText = normalizeWhitespace(page.text);
     if (!pageText) continue;
-    if (text) text += ' ';
-    ranges.push({ num: page.num, start: text.length, end: text.length + pageText.length });
+    if (text) text += " ";
+    ranges.push({
+      num: page.num,
+      start: text.length,
+      end: text.length + pageText.length,
+    });
     text += pageText;
   }
   const pageAt = (offset) =>
@@ -331,15 +345,21 @@ export function chunkPages(pages, options) {
  * characters, fits documents.title (VARCHAR 512). Keeps the extension.
  */
 const toDocumentTitle = (originalName) => {
-  const base = String(originalName ?? '')
+  const base = String(originalName ?? "")
     .split(/[\\/]/)
     .pop()
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim();
-  return (base || 'document.pdf').slice(0, 512);
+  return (base || "document.pdf").slice(0, 512);
 };
 
-const insertProcessingDocument = async ({ userId, title, storagePath, byteSize, fileHash }) => {
+const insertProcessingDocument = async ({
+  userId,
+  title,
+  storagePath,
+  byteSize,
+  fileHash,
+}) => {
   const result = await safeExecute(
     `INSERT INTO documents (user_id, title, mime_type, storage_path, byte_size, file_hash, status)
      VALUES (?, ?, 'application/pdf', ?, ?, ?, 'processing')`,
@@ -352,13 +372,15 @@ const duplicatePdfError = (existingDocument) =>
   new BadRequestError(
     existingDocument
       ? `This PDF has already been uploaded as "${existingDocument.title}".`
-      : 'This PDF has already been uploaded.',
+      : "This PDF has already been uploaded.",
   );
 
 /** True when the insert lost a race against another upload of the same PDF. */
 const isDuplicateFileHashError = (error) =>
-  error?.code === 'ER_DUP_ENTRY' &&
-  String(error.sqlMessage ?? error.message).includes('uniq_documents_user_file_hash');
+  error?.code === "ER_DUP_ENTRY" &&
+  String(error.sqlMessage ?? error.message).includes(
+    "uniq_documents_user_file_hash",
+  );
 
 // A failed document releases its fingerprint so the same PDF can be retried.
 const markDocumentFailed = (documentId, message) =>
@@ -368,7 +390,10 @@ const markDocumentFailed = (documentId, message) =>
   );
 
 const placeholders = (columns, rows) =>
-  Array.from({ length: rows }, () => `(${Array(columns).fill('?').join(', ')})`).join(', ');
+  Array.from(
+    { length: rows },
+    () => `(${Array(columns).fill("?").join(", ")})`,
+  ).join(", ");
 
 const CHUNK_INSERT_BATCH = 100;
 // Each vector row carries ~768 numbers as JSON; keep statements well below
@@ -392,17 +417,25 @@ async function storeChunksAndVectors({ documentId, chunks, vectors }) {
       await connection.execute(
         `INSERT INTO document_chunks (document_id, chunk_index, content, page_start, page_end)
          VALUES ${placeholders(5, batch.length)}`,
-        batch.flatMap((c) => [documentId, c.chunk_index, c.content, c.page_start, c.page_end]),
+        batch.flatMap((c) => [
+          documentId,
+          c.chunk_index,
+          c.content,
+          c.page_start,
+          c.page_end,
+        ]),
       );
     }
 
     // Map chunk_index → chunk_id from the database (no assumptions about
     // consecutive auto-increment ids).
     const [chunkRows] = await connection.execute(
-      'SELECT chunk_id, chunk_index FROM document_chunks WHERE document_id = ?',
+      "SELECT chunk_id, chunk_index FROM document_chunks WHERE document_id = ?",
       [documentId],
     );
-    const chunkIdByIndex = new Map(chunkRows.map((r) => [Number(r.chunk_index), r.chunk_id]));
+    const chunkIdByIndex = new Map(
+      chunkRows.map((r) => [Number(r.chunk_index), r.chunk_id]),
+    );
     if (chunkIdByIndex.size !== chunks.length) {
       throw new Error(
         `Stored ${chunkIdByIndex.size} chunks for document ${documentId}, expected ${chunks.length}`,
@@ -418,7 +451,7 @@ async function storeChunksAndVectors({ documentId, chunks, vectors }) {
           chunkIdByIndex.get(c.chunk_index),
           c.content,
           JSON.stringify(vectors[c.chunk_index]),
-          'ready',
+          "ready",
         ]),
       );
     }
@@ -432,11 +465,11 @@ async function storeChunksAndVectors({ documentId, chunks, vectors }) {
   } catch (error) {
     if (transactionStarted) {
       await connection.rollback().catch((rollbackError) => {
-        console.error('Failed to roll back RAG chunk storage:', rollbackError);
+        console.error("Failed to roll back RAG chunk storage:", rollbackError);
       });
     }
     throw new RagProcessingError(
-      'The processed document could not be saved. Please try again.',
+      "The processed document could not be saved. Please try again.",
       error,
     );
   } finally {
@@ -445,8 +478,13 @@ async function storeChunksAndVectors({ documentId, chunks, vectors }) {
 }
 
 /** Extraction → chunking → embeddings → storage for an inserted document. */
-async function processDocument({ documentId, filePath, extractPages, embedChunks }) {
-  const pages = await extractPages(filePath);
+async function processDocument({
+  documentId,
+  fileBuffer,
+  extractPages,
+  embedChunks,
+}) {
+  const pages = await extractPages(fileBuffer);
 
   const { totalChars, chunks } = chunkPages(pages, {
     chunkSize: RAG_CHUNK_CHARS,
@@ -454,7 +492,7 @@ async function processDocument({ documentId, filePath, extractPages, embedChunks
   });
   if (totalChars < RAG_MIN_TEXT_CHARS || chunks.length === 0) {
     throw new RagProcessingError(
-      'The PDF does not contain enough extractable text (it may be scanned or image-only).',
+      "The PDF does not contain enough extractable text (it may be scanned or image-only).",
     );
   }
   if (chunks.length > RAG_MAX_CHUNKS_PER_DOC) {
@@ -470,7 +508,7 @@ async function processDocument({ documentId, filePath, extractPages, embedChunks
     throw new RagProcessingError(
       error instanceof ServiceUnavailableError
         ? error.message
-        : 'Embedding generation failed. Please try again later.',
+        : "Embedding generation failed. Please try again later.",
       error,
     );
   }
@@ -483,17 +521,29 @@ async function processDocument({ documentId, filePath, extractPages, embedChunks
  * If that update fails, remove the row instead; if both fail, surface the
  * original processing error (logged together with the cleanup errors).
  */
-async function recordProcessingFailure(documentId, publicMessage, originalError) {
+async function recordProcessingFailure(
+  documentId,
+  publicMessage,
+  originalError,
+) {
   try {
     await markDocumentFailed(documentId, publicMessage);
     return;
   } catch (markError) {
-    console.error(`Could not mark RAG document ${documentId} as failed:`, markError);
+    console.error(
+      `Could not mark RAG document ${documentId} as failed:`,
+      markError,
+    );
   }
   try {
-    await safeExecute('DELETE FROM documents WHERE document_id = ?', [documentId]);
+    await safeExecute("DELETE FROM documents WHERE document_id = ?", [
+      documentId,
+    ]);
   } catch (deleteError) {
-    console.error(`Could not remove RAG document ${documentId} after failure:`, deleteError);
+    console.error(
+      `Could not remove RAG document ${documentId} after failure:`,
+      deleteError,
+    );
   }
   throw originalError;
 }
@@ -512,226 +562,225 @@ async function recordProcessingFailure(documentId, publicMessage, originalError)
  * @param {{ extractPages?: Function, embedChunks?: Function }} [deps] test seams
  * @returns {Promise<object>} public document (status 'ready' or 'failed')
  */
+
 export async function createDocumentFromUploadService(
-  { userId, file },
+  userId,
+  file,
   { extractPages = extractPdfPages, embedChunks = embedDocumentChunks } = {},
 ) {
-  if (!file?.path) {
-    throw new BadRequestError('PDF file is required (field name: file)');
+  const ownerId = toPositiveInt(userId);
+
+  if (!ownerId || !Buffer.isBuffer(file?.buffer)) {
+    throw new BadRequestError("A valid PDF upload is required.");
   }
 
-  // Ownership comes only from the authenticated user id; the file must sit
-  // in that user's own upload folder.
-  const ownerId = toPositiveInt(userId);
-  let documentId;
-  try {
-    if (!ownerId) {
-      throw new BadRequestError('Authenticated user is required for upload.');
-    }
-    const storagePath = `${ownerId}/${path.basename(file.filename)}`;
-    let expectedPath = null;
-    try {
-      expectedPath = resolveStoragePath(storagePath);
-    } catch {
-      expectedPath = null;
-    }
-    if (!expectedPath || path.resolve(file.path) !== expectedPath) {
-      throw new BadRequestError('Upload was not stored in the expected location.');
-    }
+  const fileHash = calculateFileHash(file.buffer);
+  const title = toDocumentTitle(file.originalname);
 
-    const fileHash = await calculateFileHash(file.path);
-    const duplicateDocument = await findDocumentByHashForUser(
-      ownerId,
-      fileHash,
+  // Reject duplicate PDFs belonging to this user.
+  const existing = await findDocumentByHashForUser(ownerId, fileHash);
+  if (existing) {
+    throw duplicatePdfError(existing);
+  }
+
+  // Enforce the per-user PDF limit before uploading anything.
+  const total = await countDocumentsForUser(ownerId);
+  if (total >= RAG_MAX_PDFS_PER_USER) {
+    throw new BadRequestError(
+      `You can upload at most ${RAG_MAX_PDFS_PER_USER} PDFs. Delete one to add another.`,
     );
+  }
 
-    if (duplicateDocument) {
-      throw duplicatePdfError(duplicateDocument);
-    }
+  const storagePath = `${ownerId}/${Date.now()}-${crypto.randomBytes(8).toString("hex")}.pdf`;
 
-    const count = await countDocumentsForUser(ownerId);
-    if (count >= RAG_MAX_PDFS_PER_USER) {
-      throw new BadRequestError(
-        `You can upload at most ${RAG_MAX_PDFS_PER_USER} PDFs. Delete one to add another.`,
-      );
-    }
+  // Upload the PDF to Supabase Storage.
+  const { error: uploadError } = await supabase.storage
+    .from(RAG_BUCKET)
+    .upload(storagePath, file.buffer, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
 
-    try {
-      documentId = await insertProcessingDocument({
-        userId: ownerId,
-        title: toDocumentTitle(file.originalname),
-        storagePath,
-        byteSize: file.size,
-        fileHash,
-      });
-    } catch (error) {
-      // The unique key is the final guard when two uploads pass the check above.
-      if (!isDuplicateFileHashError(error)) throw error;
-      throw duplicatePdfError(await findDocumentByHashForUser(ownerId, fileHash));
-    }
+  if (uploadError) {
+    console.error("Supabase PDF upload failed:", uploadError.message);
+    throw new ServiceUnavailableError("PDF storage is unavailable.");
+  }
 
-    try {
-      await processDocument({ documentId, filePath: file.path, extractPages, embedChunks });
-    } catch (error) {
-      const publicMessage =
-        error instanceof RagProcessingError ? error.publicMessage : UNEXPECTED_PROCESSING_MESSAGE;
-      console.error(
-        `RAG document ${documentId} processing failed: ${publicMessage}`,
-        error?.cause ?? error,
-      );
-      await removeUploadedFile(file.path);
-      await recordProcessingFailure(documentId, publicMessage, error);
-    }
+  let documentId;
+
+  try {
+    // Create the database record.
+    documentId = await insertProcessingDocument({
+      userId: ownerId,
+      title,
+      storagePath,
+      byteSize: file.size ?? file.buffer.length,
+      fileHash,
+    });
   } catch (error) {
-    // Anything that escapes here becomes a 400/500 response: never keep the file.
-    await removeUploadedFile(file.path);
+    // Remove the uploaded object if database insertion fails.
+    try {
+      await deleteStoredFile(storagePath);
+    } catch (cleanupError) {
+      console.error("Supabase upload cleanup failed:", cleanupError.message);
+    }
+
+    // Handle two simultaneous uploads of the same PDF.
+    if (isDuplicateFileHashError(error)) {
+      const duplicate = await findDocumentByHashForUser(ownerId, fileHash);
+      throw duplicatePdfError(duplicate);
+    }
+
     throw error;
   }
 
-  // Outside the cleanup block: a failed re-read must never delete the PDF of
-  // a document that was processed successfully.
-  return toPublicDocument(await assertOwnedDocument(ownerId, documentId));
+  try {
+    await processDocument({
+      documentId,
+      fileBuffer: file.buffer,
+      extractPages,
+      embedChunks,
+    });
+
+    return await getDocumentMetaService(ownerId, documentId);
+  } catch (error) {
+    const publicMessage =
+      error instanceof RagProcessingError
+        ? error.publicMessage
+        : UNEXPECTED_PROCESSING_MESSAGE;
+
+    console.error(`RAG document ${documentId} processing failed:`, error);
+
+    try {
+      await recordProcessingFailure(documentId, publicMessage, error);
+    } finally {
+      try {
+        await deleteStoredFile(storagePath);
+      } catch (cleanupError) {
+        console.error("Supabase upload cleanup failed:", cleanupError.message);
+      }
+    }
+
+    return await getDocumentMetaService(ownerId, documentId);
+  }
 }
+
 
 // -----------------------------------------------------------------------------
 // File streaming and deletion (Stage 4)
 // -----------------------------------------------------------------------------
 
-const DOCUMENT_FILE_NOT_FOUND_MESSAGE = 'Document file not found';
+// -----------------------------------------------------------------------------
+// File streaming and deletion (Stage 4)
+// -----------------------------------------------------------------------------
+
+const DOCUMENT_FILE_NOT_FOUND_MESSAGE = "Document file not found";
 
 /**
- * Locate the PDF of an owned document for streaming.
- * Missing/foreign documents → 404 "Document not found" (assertOwnedDocument).
- * Unsafe stored paths, missing files or non-files → 404 "Document file not
- * found". The absolute path is only returned to the controller, never sent
- * to the client.
- * @param {number|string} userId
- * @param {number|string} documentId
- * @returns {Promise<{ absolutePath: string, title: string }>}
+ * Download the PDF of an owned document from Supabase Storage.
+ * Returns a Buffer and the document title.
  */
 export async function getDocumentFileService(userId, documentId) {
   const document = await assertOwnedDocument(userId, documentId);
 
-  let absolutePath;
-  try {
-    absolutePath = resolveStoragePath(document.storage_path);
-  } catch {
-    console.warn(
-      `RAG document ${document.document_id} has an unsafe storage path; refusing to serve it.`,
-    );
+  const { data, error } = await supabase.storage
+    .from(RAG_BUCKET)
+    .download(document.storage_path);
+
+  if (error || !data) {
+    console.warn("RAG PDF download failed:", error?.message);
     throw new NotFoundError(DOCUMENT_FILE_NOT_FOUND_MESSAGE);
   }
 
-  let stats;
-  try {
-    stats = await fs.stat(absolutePath);
-  } catch (error) {
-    if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') {
-      console.error(`Could not access the file of RAG document ${document.document_id}:`, error);
-    }
-    throw new NotFoundError(DOCUMENT_FILE_NOT_FOUND_MESSAGE);
-  }
-  if (!stats.isFile()) {
-    throw new NotFoundError(DOCUMENT_FILE_NOT_FOUND_MESSAGE);
-  }
-
-  return { absolutePath, title: document.title };
+  return {
+    buffer: Buffer.from(await data.arrayBuffer()),
+    title: document.title,
+  };
 }
 
 /**
- * Delete the stored PDF. "Already gone" counts as success; any other
- * filesystem error is thrown so the caller can roll back.
- * @param {string} absolutePath
- * @returns {Promise<boolean>} true if a file was removed
+ * Remove a PDF from Supabase Storage.
  */
-async function deleteStoredFile(absolutePath) {
-  try {
-    await fs.unlink(absolutePath);
-    return true;
-  } catch (error) {
-    if (error?.code === 'ENOENT') return false;
+async function deleteStoredFile(storagePath) {
+  const { error } = await supabase.storage
+    .from(RAG_BUCKET)
+    .remove([storagePath]);
+
+  if (error) {
     throw error;
   }
 }
 
 /**
- * Delete an owned document, its chunks, their vectors and its PDF.
+ * Delete an owned document, its vectors, chunks and PDF.
  *
- * Order (one transaction):
- *   1. ownership check (404 for missing or foreign documents)
- *   2. DELETE vectors → chunks → document row (scoped to the owner). The
- *      schema's ON DELETE CASCADE would do the child deletes too; doing them
- *      explicitly guarantees no orphans even if a constraint is missing.
- *   3. delete the PDF from disk (a missing file is fine)
- *   4. COMMIT
- * A database or filesystem error before the commit rolls everything back,
- * so the document stays complete and usable.
- *
- * @param {number|string} userId
- * @param {number|string} documentId
- * @returns {Promise<{ id: number }>}
+ * Database deletion is transactional. The Supabase object is deleted
+ * after the database transaction succeeds.
  */
 export async function deleteDocumentService(userId, documentId) {
   const document = await assertOwnedDocument(userId, documentId);
 
-  let absolutePath = null;
-  try {
-    absolutePath = resolveStoragePath(document.storage_path);
-  } catch {
-    // Never touch the filesystem outside the upload root.
-    console.warn(
-      `RAG document ${document.document_id} has an unsafe storage path; deleting its records only.`,
-    );
-  }
-
   let connection;
   let transactionStarted = false;
+
   try {
     connection = await db.getConnection();
     await connection.beginTransaction();
     transactionStarted = true;
 
+    // Delete vectors belonging to this document's chunks.
     await connection.execute(
-      `DELETE v FROM document_chunk_vectors v
+      `DELETE v
+       FROM document_chunk_vectors v
        JOIN document_chunks c ON c.chunk_id = v.chunk_id
        WHERE c.document_id = ?`,
       [document.document_id],
     );
-    await connection.execute('DELETE FROM document_chunks WHERE document_id = ?', [
-      document.document_id,
-    ]);
-    const [result] = await connection.execute(
-      'DELETE FROM documents WHERE document_id = ? AND user_id = ?',
-      [document.document_id, document.user_id],
-    );
-    if (result.affectedRows !== 1) {
-      // Deleted by a concurrent request after the ownership check.
-      throw new NotFoundError(DOCUMENT_NOT_FOUND_MESSAGE);
-    }
 
-    if (absolutePath) {
-      await deleteStoredFile(absolutePath);
+    // Delete document chunks.
+    await connection.execute(
+      "DELETE FROM document_chunks WHERE document_id = ?",
+      [document.document_id],
+    );
+
+    // Delete the document record, checking ownership again.
+    const [result] = await connection.execute(
+      "DELETE FROM documents WHERE document_id = ? AND user_id = ?",
+      [document.document_id, userId],
+    );
+
+    if (result.affectedRows !== 1) {
+      throw new NotFoundError("Document not found");
     }
 
     await connection.commit();
     transactionStarted = false;
   } catch (error) {
     if (transactionStarted) {
-      await connection.rollback().catch((rollbackError) => {
-        console.error('Failed to roll back RAG document deletion:', rollbackError);
-      });
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error("RAG delete rollback failed:", rollbackError.message);
+      }
     }
-    if (!(error instanceof NotFoundError)) {
-      console.error(`Failed to delete RAG document ${document.document_id}:`, error);
-    }
+
     throw error;
   } finally {
     connection?.release();
   }
 
+  // Remove the Supabase PDF after the database deletion succeeds.
+  try {
+    await deleteStoredFile(document.storage_path);
+  } catch (error) {
+    console.error(
+      "Failed to delete RAG PDF from Supabase:",
+      error.message,
+    );
+  }
+
   return { id: document.document_id };
 }
-
 // -----------------------------------------------------------------------------
 // Semantic search (Stage 5)
 // -----------------------------------------------------------------------------
@@ -753,7 +802,7 @@ export const RAG_SEARCH_THRESHOLD =
 /** Parse a stored JSON embedding; null when missing or malformed. */
 const parseStoredChunkEmbedding = (value) => {
   try {
-    const embedding = typeof value === 'string' ? JSON.parse(value) : value;
+    const embedding = typeof value === "string" ? JSON.parse(value) : value;
     return isValidEmbedding(embedding) ? embedding : null;
   } catch {
     return null;
@@ -797,14 +846,20 @@ async function loadSearchableChunks(documentId, userId) {
  * Milestone 2 question search), keep those at or above the threshold, sort
  * best first (ties → earlier chunk first) and return the top k.
  */
-export function rankChunksBySimilarity(queryEmbedding, chunks, { k, threshold }) {
+export function rankChunksBySimilarity(
+  queryEmbedding,
+  chunks,
+  { k, threshold },
+) {
   return chunks
     .map((chunk) => ({
       chunk,
       score: calculateCosineSimilarity(queryEmbedding, chunk.embedding),
     }))
     .filter(({ score }) => Number.isFinite(score) && score >= threshold)
-    .sort((a, b) => b.score - a.score || a.chunk.chunk_index - b.chunk.chunk_index)
+    .sort(
+      (a, b) => b.score - a.score || a.chunk.chunk_index - b.chunk.chunk_index,
+    )
     .slice(0, k);
 }
 
@@ -823,20 +878,25 @@ export function rankChunksBySimilarity(queryEmbedding, chunks, { k, threshold })
 export async function searchInDocumentService(
   userId,
   documentId,
-  { query, k, purpose = 'search' },
+  { query, k, purpose = "search" },
 ) {
   const document = await assertOwnedDocument(userId, documentId);
-  if (document.status !== 'ready') {
+  if (document.status !== "ready") {
     throw new BadRequestError(
       `Document is not ready for ${purpose} (status: ${document.status}).`,
     );
   }
 
-  const searchText = String(query ?? '').trim();
+  const searchText = String(query ?? "").trim();
   const limit =
-    Number.isInteger(k) && k >= 1 ? Math.min(k, RAG_SEARCH_MAX_K) : RAG_SEARCH_DEFAULT_K;
+    Number.isInteger(k) && k >= 1
+      ? Math.min(k, RAG_SEARCH_MAX_K)
+      : RAG_SEARCH_DEFAULT_K;
 
-  const chunks = await loadSearchableChunks(document.document_id, document.user_id);
+  const chunks = await loadSearchableChunks(
+    document.document_id,
+    document.user_id,
+  );
   if (chunks.length === 0) {
     // Nothing to compare against: skip the Gemini call.
     return { query: searchText, results: [] };
@@ -869,7 +929,7 @@ export async function searchInDocumentService(
 export const RAG_QUERY_CONTEXT_K = RAG_SEARCH_DEFAULT_K;
 
 export const RAG_NOT_FOUND_ANSWER =
-  'I could not find information about this in the document.';
+  "I could not find information about this in the document.";
 
 // -----------------------------------------------------------------------------
 // Exact citation pages
@@ -879,12 +939,12 @@ export const RAG_NOT_FOUND_ANSWER =
 
 /** Letters and digits of `value`, lowercased, each with its offset in `value`. */
 const toMatchable = (value) => {
-  let key = '';
+  let key = "";
   const offsets = [];
   let offset = 0;
   for (const char of value) {
     if (/[\p{L}\p{M}\p{N}]/u.test(char)) {
-      for (const unit of char.toLowerCase().split('')) {
+      for (const unit of char.toLowerCase().split("")) {
         key += unit;
         offsets.push(offset);
       }
@@ -896,12 +956,12 @@ const toMatchable = (value) => {
 
 /** The longest unbroken part of a quote, with prompt escaping undone. */
 const cleanQuote = (quote) =>
-  String(quote ?? '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+  String(quote ?? "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
     .split(/\.{3}|…/)
     .sort((a, b) => b.length - a.length)[0]
-    .normalize('NFKC');
+    .normalize("NFKC");
 
 /**
  * The page on which quoted text of a chunk starts.
@@ -932,7 +992,11 @@ export function findCitedPage(pages, chunk, quotes) {
     const needle = toMatchable(cleanQuote(quote)).key;
     if (!needle) continue;
     const found = new Set();
-    for (let i = excerpt.key.indexOf(needle); i !== -1; i = excerpt.key.indexOf(needle, i + 1)) {
+    for (
+      let i = excerpt.key.indexOf(needle);
+      i !== -1;
+      i = excerpt.key.indexOf(needle, i + 1)
+    ) {
       found.add(pageAt(start + excerpt.offsets[i]));
     }
     if (found.size === 1) return [...found][0];
@@ -944,13 +1008,15 @@ export function findCitedPage(pages, chunk, quotes) {
 export const ragPdfTextSource = { extractPages: extractPdfPages };
 
 const spansPages = (chunk) =>
-  chunk.page_start != null && chunk.page_end != null && chunk.page_end > chunk.page_start;
+  chunk.page_start != null &&
+  chunk.page_end != null &&
+  chunk.page_end > chunk.page_start;
 
 /** Page texts of an owned document, or null. Never fails the question. */
 async function loadPagesForCitations(userId, documentId) {
   try {
-    const { absolutePath } = await getDocumentFileService(userId, documentId);
-    return await ragPdfTextSource.extractPages(absolutePath);
+    const { buffer } = await getDocumentFileService(userId, documentId);
+    return await ragPdfTextSource.extractPages(buffer);
   } catch (error) {
     console.warn(
       `RAG citations: could not read document ${documentId}; using chunk start pages. ${error.message}`,
@@ -975,11 +1041,15 @@ async function loadPagesForCitations(userId, documentId) {
  * @returns {Promise<{ answer: string, citations: Array<{ ref, chunk_index, chunk_id, page_start, page_end, page? }>, chunks_used: number[] }>}
  */
 export async function queryDocumentService(userId, documentId, { query }) {
-  const { query: question, results } = await searchInDocumentService(userId, documentId, {
-    query,
-    k: RAG_QUERY_CONTEXT_K,
-    purpose: 'querying',
-  });
+  const { query: question, results } = await searchInDocumentService(
+    userId,
+    documentId,
+    {
+      query,
+      k: RAG_QUERY_CONTEXT_K,
+      purpose: "querying",
+    },
+  );
 
   if (results.length === 0) {
     return { answer: RAG_NOT_FOUND_ANSWER, citations: [], chunks_used: [] };
@@ -990,7 +1060,11 @@ export async function queryDocumentService(userId, documentId, { query }) {
   const pagesPromise = results.some(spansPages)
     ? loadPagesForCitations(userId, documentId)
     : null;
-  const { answer, refs, quotes = [] } = await answerFromRagChunksService(question, results);
+  const {
+    answer,
+    refs,
+    quotes = [],
+  } = await answerFromRagChunksService(question, results);
   const pages = await pagesPromise;
 
   return {

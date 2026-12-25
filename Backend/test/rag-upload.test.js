@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import express from "express";
 import { withActiveAccount } from "../test-support/active-account.js";
 
 // Test-only settings (set before modules read them; dotenv never overrides).
 process.env.JWT_SECRET ||= "rag-upload-test-secret";
-const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "rag-upload-"));
-process.env.RAG_UPLOAD_DIR = uploadDir;
 process.env.RAG_MAX_UPLOAD_MB = "10";
 process.env.RAG_CHUNK_CHARS = "200";
 process.env.RAG_CHUNK_OVERLAP = "40";
@@ -28,12 +23,50 @@ const { chunkText, chunkPages } = await import(
 const { embedDocumentChunks, geminiEmbeddingTransport } = await import(
   "../src/api/rag/service/ragGemini.service.js"
 );
-const { resolveStoragePath } = await import(
-  "../src/api/rag/rag.upload.config.js"
-);
 const { ServiceUnavailableError } = await import("../src/utils/errors/index.js");
 const jwt = (await import("jsonwebtoken")).default;
+const { supabase, RAG_BUCKET } = await import("../src/config/supabase.js");
 
+const storageObjects = new Map();
+const originalStorageFrom = supabase.storage.from.bind(supabase.storage);
+
+supabase.storage.from = (bucket) => {
+  assert.equal(bucket, RAG_BUCKET);
+
+  return {
+    upload: async (storagePath, buffer) => {
+      if (storageObjects.has(storagePath)) {
+        return {
+          data: null,
+          error: new Error("Object already exists"),
+        };
+      }
+
+      storageObjects.set(storagePath, Buffer.from(buffer));
+
+      return {
+        data: { path: storagePath },
+        error: null,
+      };
+    },
+
+    remove: async (paths) => {
+      for (const storagePath of paths) {
+        storageObjects.delete(storagePath);
+      }
+
+      return { data: [], error: null };
+    },
+
+    download: async (storagePath) => {
+      const buffer = storageObjects.get(storagePath);
+
+      return buffer
+        ? { data: new Blob([buffer]), error: null }
+        : { data: null, error: new Error("File not found") };
+    },
+  };
+}; 
 const app = express();
 app.use(express.json());
 app.use("/api/rag", ragRoutes);
@@ -52,16 +85,16 @@ afterEach(() => {
   db.execute = originalExecute;
   db.getConnection = originalGetConnection;
   console.error = originalConsoleError;
-  // Each test starts with an empty upload folder.
-  fs.rmSync(uploadDir, { recursive: true, force: true });
-  fs.mkdirSync(uploadDir, { recursive: true });
+
+  storageObjects.clear();
 });
 
 after(async () => {
   await new Promise((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
-  fs.rmSync(uploadDir, { recursive: true, force: true });
+
+  supabase.storage.from = originalStorageFrom;
 });
 
 const OWNER_ID = 7;
@@ -317,11 +350,7 @@ const get = async (urlPath, token = createToken()) => {
   );
   return { status: response.status, body: await response.json() };
 };
-
-const storedFiles = () =>
-  fs.readdirSync(uploadDir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(uploadDir, path.join(entry.parentPath, entry.name)).replace(/\\/g, "/"));
+const storedFiles = () => [...storageObjects.keys()];
 
 const PUBLIC_FIELDS = [
   "document_id", "title", "mime_type", "byte_size", "status",
@@ -480,7 +509,6 @@ test("ownership comes from the token: a user cannot upload as someone else", asy
   const files = storedFiles();
   assert.equal(files.length, 1);
   assert.ok(files[0].startsWith(`${OWNER_ID}/`));
-  assert.ok(!fs.existsSync(path.join(uploadDir, String(OTHER_USER_ID))));
 });
 
 test("uploaded documents are visible through the Stage 2 endpoints", async () => {
@@ -782,9 +810,4 @@ test("embedDocumentChunks without a Gemini key reports the service as unavailabl
   }
 });
 
-test("resolveStoragePath refuses paths outside the upload root", () => {
-  assert.equal(resolveStoragePath("7/a.pdf"), path.join(path.resolve(uploadDir), "7", "a.pdf"));
-  for (const unsafe of ["../secret.pdf", "7/../../x.pdf", path.resolve(os.tmpdir(), "x.pdf"), ""]) {
-    assert.throws(() => resolveStoragePath(unsafe), /outside the RAG upload root/);
-  }
-});
+
