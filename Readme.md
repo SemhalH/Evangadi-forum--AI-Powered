@@ -1,269 +1,279 @@
+# AI Powered Evangadi Forum
 
-# Evangadi Forum
+An intelligent, full-stack discussion platform that enhances the traditional Evangadi Forum with AI-powered features. Users can ask questions, share knowledge, discover relevant discussions, and interact with uploaded documents using AI.
 
-A full-stack learning community for asking technical questions, sharing answers, and studying course materials. The project combines a conventional Q&A forum with semantic discovery, AI writing support, private PDF libraries, and multi-document retrieval-augmented generation (RAG).
-
-## Live Demo
-
-🚀 **Live Website:** [Visit Evangadi Forum](YOUR_LIVE_DEMO_URL)
-
-> The live demo link will be available soon.
-
-## Contents
-
-- [What the project does](#what-the-project-does)
-- [Features](#features)
-- [How it is built](#how-it-is-built)
-- [Project structure](#project-structure)
-- [Getting started](#getting-started)
-- [Database setup](#database-setup)
-- [Configuration](#configuration)
-- [Run locally](#run-locally)
-- [API overview](#api-overview)
-- [Security and data handling](#security-and-data-handling)
-- [Checks](#checks)
-- [Known limitations](#known-limitations)
-- [Improvement ideas](#improvement-ideas)
-- [Contributing](#contributing)
-
-## What the project does
-
-Evangadi Forum gives learners one place to ask technical questions, find related discussions, write answers, and work from their own learning documents. The forum is useful without AI; Gemini adds optional semantic search, draft feedback, translation, chat, and document-grounded answers.
-
-The repository contains two independently installed applications: a React/Vite frontend and an Express API backed by MySQL. It has no root-level application scripts. The main user interface is responsive and includes loading, empty, and error states.
+**GitHub Repository:** https://github.com/SemhalH/Evangadi-forum--AI-Powered
 
 ## Features
 
-### Forum and discovery
+### Forum Features
+- User registration, login, and authentication.
+- Email verification and password recovery.
+- Ask, edit, delete, and view questions.
+- Post answers and interact with discussions.
+- User profiles and profile image uploads.
+- Search and discover questions.
 
-- Public landing and authentication pages; protected learner pages.
-- Create an account, verify email, sign in, request a password reset, and end existing sessions when a password is reset.
-- Browse a paginated question feed, search by keyword, and view a user's own questions.
-- Create questions, view answers, and post answers. The API prevents answering your own question.
-- Semantic question search and related-question recommendations using Gemini embeddings.
-- AI Draft Coach suggests ways to improve a question; AI Answer Fit gives a qualitative assessment of an answer draft. Suggestions do not submit or overwrite the user's text.
+### AI-Powered Features
+- **Semantic Search:** Find questions based on meaning and context.
+- **Keyword Search:** Search questions using specific words or phrases.
+- **Similar Question Recommendations:** Discover related discussions.
+- **AI Draft Coach:** Receive suggestions to improve question drafts.
+- **Answer Fit Assessment:** Evaluate how relevant an answer is to a question.
+- **AI-Powered Translation:** Translate forum content into supported languages.
+- **RAG Document Assistant:** Upload PDF documents and ask questions about their content.
+- **AI Chatbot:** Interact with an AI assistant.
 
-### Learning documents and AI
+### Additional Features
+- Admin and moderation functionality.
+- PDF document management.
+- User-owned document storage.
+- Responsive user interface.
 
-- Upload, list, preview, search, and delete private PDFs in a personal library.
-- Select one or more owned documents to find relevant passages or ask a question across the selected set.
-- RAG answers include document and page citations, with links back to the source PDF page. Citation validation includes a controlled retry.
-- A floating chatbot supports saved conversations, history, retry after provider errors, and per-user request limits.
-- Authenticated site translation is available through the translation service and site translator control.
+## Technology Stack
 
-### Profiles and community administration
+### Frontend
+- React
+- Vite
+- JavaScript
+- React Router
+- Axios
+- Framer Motion
+- Lucide React
+- React Markdown
 
-- Edit profile information and upload or remove a profile picture.
-- Report questions, answers, or users, and view submitted reports.
-- Admin and moderator tools include overview, content moderation, report review, and audit-log browsing. Admin-only tools include user and role management, account state changes, document oversight, and permanent content deletion.
-- Soft deletion and moderation visibility controls preserve content relationships; moderation actions are audited.
+### Backend
+- Node.js
+- Express.js
+- PostgreSQL
+- `pg` PostgreSQL client
+- JWT authentication
+- Nodemailer
+- Multer
 
-## How it is built
+### Database and Storage
+- Supabase PostgreSQL — database hosting.
+- Supabase Storage — PDF and profile image storage.
 
-| Layer | Main technologies |
-|---|---|
-| Web client | React 19, React Router, Vite, Axios |
-| UI | CSS Modules, Framer Motion, Lucide React, React Markdown |
-| API | Node.js ES modules, Express 5, express-validator |
-| Data | MySQL, mysql2/promise |
-| Identity | bcryptjs, JWT, one-time email tokens |
-| AI and documents | Google GenAI SDK, Gemini embeddings/text generation, pdf-parse, Multer |
-| Email | Nodemailer with Gmail SMTP (or another SMTP provider) |
-| Automated checks | Node built-in test runner, ESLint, Vite production build |
+### Artificial Intelligence
+- Google Gemini API
+- Gemini Embeddings
+- Semantic vector search
+- Retrieval-Augmented Generation (RAG)
 
-## Project structure
+## Project Structure
 
 ```text
-ai-powered-evangadi-forum/
+AI-Powered-Evangadi-Forum/
+│
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── ...
+│
 ├── backend/
-│   ├── db/                 # Schema, connection, migrations, file-hash backfill
-│   ├── src/api/            # Auth, forum, admin, profile, reports, chat, RAG, translation
-│   ├── src/middleware/     # Authentication, validation, rate limits, errors
-│   ├── test/               # Backend tests
-│   ├── test-support/       # Test doubles for external services and stores
-│   ├── index.js            # Express startup
-│   └── .env.example
-├── docs/
-│   └── MULTI_DOCUMENT_RAG.md
-└── frontend/
-    ├── src/components/     # Shared UI and feature components
-    ├── src/pages/          # Public, forum, profile, admin, chat, and RAG pages
-    ├── src/services/       # API clients by feature
-    ├── test/               # Frontend logic tests
-    ├── ui-designs/         # Screenshots and reference flows
-    └── .env.example
+│   ├── db/
+│   │   ├── schema.postgres.sql
+│   │   └── migrations/
+│   ├── src/
+│   ├── uploads/
+│   ├── package.json
+│   └── ...
+│
+└── README.md
 ```
 
-## Getting started
+*The structure above is a simplified overview; actual folders may differ.*
 
-### Requirements
+## Getting Started
 
-- Node.js compatible with the Vite version in the frontend package, and npm.
-- MySQL (the schema uses InnoDB, JSON columns, full-text search, and foreign keys).
-- A Google Gemini API key for embeddings and AI features.
-- SMTP credentials for real verification/reset email delivery. The project uses Nodemailer; Gmail SMTP can be configured with a Google App Password. Email verification is configurable and can be made optional according to the backend configuration.
+### Prerequisites
 
-### Install packages
+Make sure you have installed:
+
+- Node.js
+- npm
+- Git
+- A Supabase project
+- A Google Gemini API key
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/SemhalH/Evangadi-forum--AI-Powered.git
+cd Evangadi-forum--AI-Powered
+```
+
+### 2. Configure the Backend
+
+Navigate to the backend directory:
 
 ```bash
 cd backend
 npm install
-
-cd ../frontend
-npm install
 ```
 
-Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`, then set the values described below. Do not commit either `.env` file.
+Create a `.env` file inside the backend directory and configure the required environment variables.
 
-## Database setup
+```env
+# Server Configuration
+PORT=3777
 
-The application uses MySQL through `mysql2`. A hosted MySQL-compatible service such as Seemi Cloud can be used instead of a local MySQL server, provided the service permits remote connections and its TLS requirements are configured in the backend connection settings. Use the host, port, database name, username, and password supplied by the database provider; do not commit these credentials.
+# Supabase PostgreSQL Database
+DATABASE_URL=
+DB_HOST=
+DB_PORT=
+DB_NAME=postgres
+DB_USER=
 
-Create a new development database, then import the schema from the repository root:
+# Supabase Storage
+SUPABASE_URL=
+SUPABASE_SECRET_KEY=
 
-```sql
-CREATE DATABASE evangadi_forum CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+# JWT Configuration
+JWT_SECRET=
+JWT_EXPIRES_IN=1d
+
+# Email Configuration
+FRONTEND_URL=
+EMAIL_USER=
+EMAIL_PASSWORD=
+MAIL_FROM_NAME=Evangadi Forum
+MAIL_TIMEOUT_MS=5000
+
+# Gemini API
+GEMINI_API_KEY=
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_TEXT_MODEL=gemini-2.5-flash-lite
+
+# Vector Search
+RECOMMEND_THRESHOLD=0.75
+RECOMMEND_K=5
+
+# RAG Configuration
+RAG_UPLOAD_DIR=uploads/rag
+RAG_MAX_UPLOAD_MB=5
+RAG_CHUNK_CHARS=900
+RAG_CHUNK_OVERLAP=120
+RAG_MAX_CHUNKS_PER_DOC=1000
+RAG_MAX_PDFS_PER_USER=20
+RAG_MIN_TEXT_CHARS=50
+RAG_SEARCH_THRESHOLD=0.45
+RAG_SEARCH_K=10
 ```
 
-```bash
-mysql -u <mysql-user> -p evangadi_forum < backend/db/schema.sql
-```
+**Important:** Obtain the database and storage credentials from your own Supabase project. Configure the storage buckets required by the application, including `rag-documents` and `avatars`.
 
-**Warning:** `backend/db/schema.sql` drops and recreates its tables. Use it only for a new or disposable database; it deletes existing data if run against an existing database.
+The local RAG upload directory is a filesystem setting; Supabase Storage is used for cloud file storage in the configured deployment.
 
-For an existing installation, apply the required numbered migrations in order according to [the migration guide](backend/db/migrations/README.md). Back up the database first. The project does not currently maintain an automatic migration runner or migration-history table.
+### 3. Configure the Frontend
 
-### Setting up the first administrator
-
-The administrator account is not seeded automatically. First register the intended administrator account through the application. Connect to the same database used by the backend and verify that the account exists:
-
-```sql
-SELECT user_id, email, role
-FROM users
-WHERE email = 'admin@example.com';
-```
-
-If the query returns exactly the intended account, promote it:
-
-```sql
-UPDATE users
-SET role = 'admin'
-WHERE email = 'admin@example.com';
-```
-
-Verify the role afterward. Run this only against the correct database. Log out and sign in again so the account receives a fresh access token with the updated role. Never put database credentials in this README or commit them to the repository.
-
-## Configuration
-
-The complete documented variable lists and defaults are in [`backend/.env.example`](backend/.env.example) and [`frontend/.env.example`](frontend/.env.example). Core backend settings:
-
-| Variable | Purpose |
-|---|---|
-| `PORT` | API port; defaults to `3777`. |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` | MySQL connection. |
-| `JWT_SECRET`, `JWT_EXPIRES_IN` | Signing and lifetime of access tokens. Use a long random secret. |
-| `FRONTEND_URL` | Frontend origin and base for links in verification/reset emails. |
-| `CORS_ALLOWED_ORIGINS` | Optional comma-separated browser origins; in production configure the real site origin. |
-| `GEMINI_API_KEY` | Server-side Gemini credential for embeddings and text generation. |
-| `EMAIL_USER`, `EMAIL_PASSWORD` | SMTP account credentials. For Gmail, use a Google App Password rather than your normal account password. |
-| `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` | Sender address and display name for outgoing email. |
-| `MAIL_TIMEOUT_MS` | Maximum time allowed for an SMTP delivery attempt. |
-| `GEMINI_EMBEDDING_MODEL`, `GEMINI_TEXT_MODEL`, `GEMINI_CHAT_MODEL` | AI models; chat model falls back to the text model. |
-| `RAG_UPLOAD_DIR`, `RAG_MAX_UPLOAD_MB`, `RAG_CHUNK_CHARS`, `RAG_CHUNK_OVERLAP` | PDF storage and chunking configuration. See the example for safety caps and thresholds. |
-| `VITE_API_BASE_URL` | Frontend API URL, normally `http://localhost:3777`. |
-
-The backend reads its `.env` from the backend process working directory. Keep all secrets on the server. Configure `TRUST_PROXY` only when deploying behind a known reverse proxy. In production, serve over HTTPS and set the frontend origin explicitly.
-
-## Run locally
-
-Start MySQL first. In one terminal:
-
-```bash
-cd backend
-npm run dev
-```
-
-In another terminal:
+Open another terminal and navigate to the frontend directory:
 
 ```bash
 cd frontend
-npm run dev
+npm install
 ```
 
-Open the Vite URL (usually `http://localhost:5173`). The API defaults to `http://localhost:3777`. The backend checks its database connection before accepting requests. Email delivery uses the configured SMTP provider. Configure SMTP credentials to test verification and password-reset emails; automated tests use a fake mail transport.
+Create a `.env` file inside the frontend directory:
 
-For a production frontend bundle, run `npm run build` in `frontend`; `npm run preview` serves that build locally.
+```env
+VITE_API_BASE_URL=
+```
 
-## API overview
+Set `VITE_API_BASE_URL` to the URL of your backend API.
 
-The API is mounted under `/api`. Most routes require `Authorization: Bearer <token>`; registration, login, verification, and password-reset routes are public. See the route modules in `backend/src/api/` for exact validation rules and response shapes.
+For local development, use the appropriate local backend URL.
 
-| Area | Routes | What they do |
-|---|---|---|
-| Auth | `/auth/*` | Register, login, current user, verify/resend email, forgot/reset password. |
-| Forum | `/questions`, `/questions/search`, `/questions/:hash`, `/answers` | Question feed, keyword/semantic search, details, similar questions, Draft Coach, Answer Fit, answers. |
-| Documents | `/rag/documents/*`, `/rag/search`, `/rag/query` | Owned PDF upload/library/preview/search/query and multi-document search/query. |
-| Chat | `/chat`, `/chat/sessions/*` | Ask assistant, list/load/rename/archive/delete conversations. |
-| Translation | `POST /translations` | Translate supplied text for an authenticated user. |
-| Profile | `/profile/*` | Read/update profile and upload/remove avatar. |
-| Reports | `/report`, `/report/mine` | Submit a report and list the user's reports. |
-| Admin | `/admin/*` | Overview, moderation, reports, audit, users, and document administration based on role. |
+### 4. Database Setup
 
-Lists use validated pagination where supported. API errors are JSON and generally include a `msg`; AI provider failures may return `503`, and rate-limited requests return `429` with a retry hint.
+The project uses Supabase PostgreSQL.
 
-## Security and data handling
+1. Create a Supabase project.
+2. Obtain your PostgreSQL connection details.
+3. Configure the database variables in the backend `.env`.
+4. Open the Supabase SQL Editor.
+5. Execute the database schema:
 
-- Passwords are hashed; verification and reset tokens are random, single-use, expiring values stored as hashes.
-- Protected APIs enforce authentication and role checks. RAG documents are private and checked for ownership; only profile avatars are served as static uploads.
-- Gemini and SMTP credentials remain on the backend. Text sent to a third-party AI provider should not contain secrets or sensitive personal data.
-- Rate limits protect email-link, chat, and translation workflows, but current counters are held in process memory. Multi-instance deployments need a shared limiter store.
-- Audit records are protected by database triggers and actor foreign-key rules in the current schema/migrations.
-- Upload files and the MySQL database contain user data. Production deployments need persistent private storage, backups, retention policies, and access-controlled operations.
+```text
+backend/db/schema.postgres.sql
+```
 
-## Checks
+6. Apply any additional migrations required by your version of the project.
 
-Run the existing checks from each package when making changes:
+### 5. Run the Application
+
+Start the backend and frontend using the development scripts defined in their respective `package.json` files.
+
+To check the available scripts:
 
 ```bash
-cd backend
-npm test
-
-cd ../frontend
-npm test
-npm run lint
-npm run build
+npm run
 ```
 
-Backend and frontend tests use Node's built-in test runner. Frontend tests focus on extracted logic; they do not render the React screens or replace a browser/end-to-end check. Automated tests use fakes for external services and do not verify live Gemini or SMTP delivery.
+Run the appropriate development command in each directory.
 
-## Known limitations
+The application should be available at your configured frontend development URL, with API requests directed to your backend.
 
-- AI quality and availability depend on Gemini configuration, quotas, model behavior, and network availability. AI feedback and RAG citations should be checked against the original material.
-- The app has no component-level or full end-to-end browser test suite in the current package setup.
-- Rate-limit state is per server process; use a shared store and proxy-aware configuration when scaling horizontally.
-- Chat history is retained until deleted; the API supports rename/archive, but the UI does not expose every management action. The API caps history/message retrieval; inspect chat service limits before changing retention expectations.
-- The document library and admin document list are not paginated. PDF parsing quality depends on extractable text; scanned/image-only PDFs need OCR, which is not currently included.
-- There is no migration runner, migration ledger, automated seed system, or production deployment manifest in this repository.
-- Email delivery requires correctly configured SMTP credentials and should be verified in the deployment environment.
+## Environment Variable Security
 
-## Improvement ideas
+Never commit `.env` files or expose sensitive credentials.
 
-These are possible next steps, not claims about current behavior:
+In particular, keep these values private:
 
-1. **Deployment readiness:** Add Docker Compose for MySQL/API/web, health checks, environment validation, CI, and a documented production deployment example.
-2. **Database operations:** Add a migration runner with a migration ledger, repeatable seed data for development, and backup/restore instructions.
-3. **Testing:** Add component tests and a small browser-driven smoke suite for registration, posting, moderation, PDF workflows, and citations.
-4. **Scale and reliability:** Move rate limits to Redis, add structured request IDs and metrics, and make long PDF ingestion jobs resumable/background processed.
-5. **Document quality:** Add OCR for scans, richer chunking and retrieval evaluation, configurable top-k/reranking, and a visible ingestion status/retry workflow.
-6. **Privacy controls:** Document retention and deletion behavior, provide account/data export and deletion workflows, and offer clearer AI data-use notices.
-7. **Accessibility and UX:** Audit keyboard flows, contrast, screen-reader announcements, and responsive layouts; add user-facing chat rename/archive controls.
-8. **Product polish:** Add screenshots or a short demo, clarify the intended audience and deployment link, and define project license/contribution rules.
+- `DATABASE_URL`
+- `DB_PASSWORD` (if used)
+- `SUPABASE_SECRET_KEY`
+- `JWT_SECRET`
+- `EMAIL_PASSWORD`
+- `GEMINI_API_KEY`
 
-## Contributing
+Only frontend variables intended to be public should use the `VITE_` prefix. Never put secret keys in frontend environment variables.
 
-1. Create a focused branch and install both packages.
-2. Keep API validation, service behavior, and frontend error/loading states aligned.
-3. Add or update tests for changed logic, and run the relevant package checks.
-4. Never include credentials, real user data, or uploaded PDFs in commits.
+Use `.env.example` to document required variables without including real credentials.
 
-Before publishing this project for reuse, choose and add a license. No license file is currently present, so reuse rights are not stated by this repository.
+## Testing
+
+The project includes automated tests for backend and frontend functionality.
+
+Run the test commands configured in each project's `package.json`.
+
+Before deployment, verify:
+
+- Database connectivity.
+- Authentication and email verification.
+- Question and answer operations.
+- Keyword and semantic search.
+- AI-powered features.
+- PDF upload, search, and deletion.
+- Profile image uploads.
+- Admin and moderation functionality.
+
+## Deployment
+
+The application is designed to use:
+
+- **Supabase:** PostgreSQL database and file storage.
+- **Backend hosting:** Node.js-compatible hosting.
+- **Frontend hosting:** Static frontend hosting.
+
+Configure production environment variables in the hosting platforms rather than uploading local `.env` files.
+
+## Future Improvements
+
+- More AI-powered learning tools.
+- Improved search relevance.
+- Enhanced user experience.
+- Additional language support.
+- Further performance and security improvements.
+
+## License
+
+No license has currently been specified.
+
+## Author
+
+**Semhal H**
+
+GitHub: https://github.com/SemhalH

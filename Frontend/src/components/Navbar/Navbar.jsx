@@ -1,16 +1,12 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Search, LogOut, Sparkles, PanelLeft } from "lucide-react";
+import { Search, LogOut, Sparkles, PanelLeft, Type } from "lucide-react";
 import { avatarSource } from "../../lib/userDisplay.js";
 import styles from "./Navbar.module.css";
 
-/** The backend rejects semantic queries shorter than this (GET /api/questions/search). */
 const MIN_SEMANTIC_LENGTH = 5;
+const DEBOUNCE_MS = 500;
 
-/**
- * Top bar: page title, debounced text search → `/dashboard?q=…`, optional AI semantic search.
- * Search state is driven by the URL on the dashboard so bookmarks and refresh keep context.
- */
 export default function Navbar({
   title,
   subtitle,
@@ -24,50 +20,87 @@ export default function Navbar({
 
   const isDashboard = location.pathname === "/dashboard";
   const urlParams = new URLSearchParams(location.search);
+
   const semanticInUrl = isDashboard && Boolean(urlParams.get("semantic"));
-  // The URL is the source of truth for the search box on the dashboard.
   const urlTerm = isDashboard
-    ? urlParams.get("q") || urlParams.get("semantic") || ""
+    ? urlParams.get("semantic") || urlParams.get("q") || ""
     : "";
+
   const urlKey = `${location.pathname}${location.search}`;
 
-  // What the user is typing. It belongs to the URL it was typed on, so any
-  // navigation (search, AI search, leaving the page) discards it automatically.
   const [draft, setDraft] = useState(null);
+  const [searchMode, setSearchMode] = useState("keyword");
+
   const activeDraft = draft?.urlKey === urlKey ? draft.value : null;
   const searchTerm = activeDraft ?? urlTerm;
-  const setSearchTerm = (value) => setDraft({ urlKey, value });
 
-  // Debounced keyword search: updates `?q=` on the dashboard (500ms quiet period).
-  // Only runs for typed input, so restoring a URL never rewrites it.
+  // Keep the selected mode synchronized with the URL.
+  useEffect(() => {
+    setSearchMode(semanticInUrl ? "semantic" : "keyword");
+  }, [semanticInUrl]);
+
+  // Update the search input.
+  const setSearchTerm = (value) => {
+    setDraft({ urlKey, value });
+  };
+
+  // Debounced search using the selected search mode.
   useEffect(() => {
     if (activeDraft === null) return undefined;
 
-    const delayDebounceFn = setTimeout(() => {
-      if (activeDraft.trim() !== "") {
-        navigate(`/dashboard?q=${encodeURIComponent(activeDraft)}`, {
-          replace: isDashboard,
-        });
-      } else if (isDashboard && !semanticInUrl) {
-        navigate("/dashboard", { replace: true });
+    const trimmed = activeDraft.trim();
+
+    const timer = setTimeout(() => {
+      if (!trimmed) {
+        if (isDashboard) {
+          navigate("/dashboard", { replace: true });
+        }
+        return;
       }
-    }, 500);
 
-    return () => clearTimeout(delayDebounceFn);
-  }, [activeDraft, isDashboard, semanticInUrl, navigate]);
+      if (searchMode === "semantic" && trimmed.length < MIN_SEMANTIC_LENGTH) {
+        return;
+      }
 
-  const handleSemanticSearch = (e) => {
-    e.preventDefault();
-    if (searchTerm.trim().length >= MIN_SEMANTIC_LENGTH) {
-      navigate(`/dashboard?semantic=${encodeURIComponent(searchTerm)}`);
-    }
-  };
+      const param = searchMode === "semantic" ? "semantic" : "q";
+
+      navigate(`/dashboard?${param}=${encodeURIComponent(trimmed)}`, {
+        replace: isDashboard,
+      });
+    }, DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [activeDraft, searchMode, isDashboard, navigate]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    if (searchTerm.trim()) {
-      navigate(`/dashboard?q=${encodeURIComponent(searchTerm)}`);
+
+    const term = searchTerm.trim();
+    if (!term) return;
+
+    if (searchMode === "semantic" && term.length < MIN_SEMANTIC_LENGTH) {
+      return;
     }
+
+    const param = searchMode === "semantic" ? "semantic" : "q";
+
+    navigate(`/dashboard?${param}=${encodeURIComponent(term)}`);
+  };
+
+  const handleModeChange = (mode) => {
+    setSearchMode(mode);
+
+    const term = searchTerm.trim();
+
+    if (!term) return;
+
+    if (mode === "semantic" && term.length < MIN_SEMANTIC_LENGTH) {
+      return;
+    }
+
+    const param = mode === "semantic" ? "semantic" : "q";
+
+    navigate(`/dashboard?${param}=${encodeURIComponent(term)}`);
   };
 
   return (
@@ -85,6 +118,7 @@ export default function Navbar({
             <PanelLeft size={20} />
           </button>
         )}
+
         <div className={styles.navbar__titleBlock}>
           <h2 className={styles.navbar__pageTitle}>{title}</h2>
           {subtitle ? (
@@ -97,26 +131,39 @@ export default function Navbar({
         <div className={styles["navbar__search-icon"]}>
           <Search size={16} />
         </div>
+
         <input
           id="search"
           type="text"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search questions by keyword…"
+          placeholder="Search questions..."
           className={styles["navbar__search-input"]}
-          aria-label="Search questions by keyword"
+          aria-label="Search questions"
         />
-        {searchTerm.trim().length >= MIN_SEMANTIC_LENGTH && (
-          <button
-            type="button"
-            onClick={handleSemanticSearch}
-            className={styles["navbar__semantic-button"]}
-            title="Use AI Semantic Search"
-          >
-            <Sparkles size={14} />
-            <span className={styles["navbar__semantic-text"]}>AI Search</span>
-          </button>
-        )}
+
+        <button
+          type="button"
+          onClick={() => handleModeChange("keyword")}
+          className={styles["navbar__semantic-button"]}
+          aria-pressed={searchMode === "keyword"}
+          title="Search by matching keywords"
+        >
+          <Type size={14} />
+          <span>Keyword</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleModeChange("semantic")}
+          className={styles["navbar__semantic-button"]}
+          aria-pressed={searchMode === "semantic"}
+          disabled={searchTerm.trim().length < MIN_SEMANTIC_LENGTH}
+          title="Search by meaning using AI"
+        >
+          <Sparkles size={14} />
+          <span>Semantic</span>
+        </button>
       </form>
 
       <div className={styles.navbar__actions}>
@@ -130,6 +177,7 @@ export default function Navbar({
           <span className={styles["navbar__user-name"]}>
             {user ? `${user.firstName} ${user.lastName}` : "Guest"}
           </span>
+
           <div className={styles["navbar__user-avatar"]}>
             <img
               src={avatarSource(user)}
@@ -138,6 +186,7 @@ export default function Navbar({
             />
           </div>
         </button>
+
         {user && (
           <button
             type="button"
