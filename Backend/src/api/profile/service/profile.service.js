@@ -34,13 +34,13 @@ export const getProfileService = async (userId) => {
   const [questionStats] = await safeExecute(
     `SELECT COUNT(*) AS total
      FROM questions
-     WHERE user_id = ? AND moderation_status = 'visible' AND is_deleted = 0`,
+     WHERE user_id = ? AND moderation_status = 'visible' AND is_deleted = FALSE`,
     [userId],
   );
   const [answerStats] = await safeExecute(
     `SELECT COUNT(*) AS total
      FROM answers
-     WHERE user_id = ? AND moderation_status = 'visible' AND is_deleted = 0`,
+     WHERE user_id = ? AND moderation_status = 'visible' AND is_deleted = FALSE`,
     [userId],
   );
   const questions = await safeExecute(
@@ -48,9 +48,9 @@ export const getProfileService = async (userId) => {
             q.title, q.content, q.created_at AS createdAt,
             (SELECT COUNT(*) FROM answers a
              WHERE a.question_id = q.question_id
-               AND a.moderation_status = 'visible' AND a.is_deleted = 0) AS answerCount
+               AND a.moderation_status = 'visible' AND a.is_deleted = FALSE) AS answerCount
      FROM questions q
-     WHERE q.user_id = ? AND q.moderation_status = 'visible' AND q.is_deleted = 0
+     WHERE q.user_id = ? AND q.moderation_status = 'visible' AND q.is_deleted = FALSE
      ORDER BY q.created_at DESC, q.question_id DESC
      LIMIT 50`,
     [userId],
@@ -61,8 +61,8 @@ export const getProfileService = async (userId) => {
             q.title AS questionTitle
      FROM answers a
      JOIN questions q ON q.question_id = a.question_id
-     WHERE a.user_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = 0
-       AND q.moderation_status = 'visible' AND q.is_deleted = 0
+     WHERE a.user_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = FALSE
+       AND q.moderation_status = 'visible' AND q.is_deleted = FALSE
      ORDER BY a.created_at DESC, a.answer_id DESC
      LIMIT 50`,
     [userId],

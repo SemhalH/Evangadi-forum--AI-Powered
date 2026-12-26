@@ -1,86 +1,223 @@
 import dotenv from "dotenv";
+import pg from "pg";
+
 dotenv.config();
 
-import mysql from "mysql2/promise";
+const { Pool } = pg;
+const connectionString = process.env.DATABASE_URL?.trim();
 
-// Create a reusable MySQL connection pool
-// export const db = mysql.createPool({
-//   host: process.env.DB_HOST || "localhost",
-//   user: process.env.DB_USER || "root",
-//   password: process.env.DB_PASS || "",
-//   database: process.env.DB_NAME || "evangadi_forum",
-//   port: Number(process.env.DB_PORT || 3306),
-// });
-export const db = mysql.createPool({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 4000),
-  user: process.env.DB_USER,
-  password: process.env.DB_PASS,
-  database: process.env.DB_NAME,
-  ssl: {
-    minVersion: "TLSv1.2",
-  },
-  waitForConnections: true,
-  connectionLimit: 10,
+if (!connectionString) {
+  throw new Error("DATABASE_URL is required to connect to PostgreSQL.");
+}
+
+const pool = new Pool({
+  connectionString,
+  ssl: { rejectUnauthorized: false },
+  max: Number(process.env.DB_POOL_MAX || 10),
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
 });
 
-// Validate SQL parameters
-const ensureParams = (params) => {
-  if (params === undefined || params === null) {
-    throw new Error("SQL parameters are required");
-  }
+// Existing services use mysql2's ? placeholders. Convert only unquoted SQL
+// placeholders so question marks inside literals and comments remain intact.
+const toPostgresPlaceholders = (sql) => {
+  let output = "";
+  let parameter = 0;
+  let state = "normal";
 
-  const isArray = Array.isArray(params);
-  const isObject = !isArray && typeof params === "object";
+  for (let index = 0; index < sql.length; index += 1) {
+    const char = sql[index];
+    const next = sql[index + 1];
 
-  if (!isArray && !isObject) {
-    throw new Error("SQL parameters must be an array or object");
+    if (state === "single") {
+      output += char;
+      if (char === "'" && next === "'") output += sql[++index];
+      else if (char === "'") state = "normal";
+      continue;
+    }
+    if (state === "double") {
+      output += char;
+      if (char === '"' && next === '"') output += sql[++index];
+      else if (char === '"') state = "normal";
+      continue;
+    }
+    if (state === "line-comment") {
+      output += char;
+      if (char === "\n") state = "normal";
+      continue;
+    }
+    if (state === "block-comment") {
+      output += char;
+      if (char === "*" && next === "/") {
+        output += sql[++index];
+        state = "normal";
+      }
+      continue;
+    }
+
+    if (char === "'") state = "single";
+    else if (char === '"') state = "double";
+    else if (char === "-" && next === "-") {
+      output += char + next;
+      index += 1;
+      state = "line-comment";
+      continue;
+    } else if (char === "/" && next === "*") {
+      output += char + next;
+      index += 1;
+      state = "block-comment";
+      continue;
+    } else if (char === "?") {
+      parameter += 1;
+      output += `$${parameter}`;
+      continue;
+    }
+    output += char;
   }
+  return output;
 };
 
-// Execute SQL queries safely using prepared statements
-export const safeExecute = async (sql, params) => {
-  if (typeof sql !== "string" || sql.trim().length === 0) {
+const primaryKeys = {
+  users: "user_id",
+  questions: "question_id",
+  answers: "answer_id",
+  question_vectors: "vector_id",
+  moderation_audit_logs: "log_id",
+  reports: "report_id",
+  chat_sessions: "session_id",
+  chat_messages: "message_id",
+  auth_tokens: "token_id",
+  documents: "document_id",
+  document_chunks: "chunk_id",
+  document_chunk_vectors: "chunk_vector_id",
+};
+
+const prepareSql = (sql) => {
+  let prepared = sql.replace(
+    /JSON_EXTRACT\(\s*([a-zA-Z_][\w]*\.)?metadata\s*,\s*'\$\.authorId'\s*\)/gi,
+    (_, prefix = "") => `(${prefix}metadata->>'authorId')::BIGINT`,
+  );
+  const insert = prepared.match(/^\s*INSERT\s+INTO\s+([a-zA-Z_][\w]*)/i);
+  let returningKey = null;
+  if (insert && !/\bRETURNING\b/i.test(prepared)) {
+    returningKey = primaryKeys[insert[1].toLowerCase()] || null;
+    if (returningKey)
+      prepared = `${prepared.trim().replace(/;\s*$/, "")} RETURNING ${returningKey}`;
+  }
+  return { sql: toPostgresPlaceholders(prepared), returningKey };
+};
+
+const translateError = (error) => {
+  if (error?.constraint) error.sqlMessage = error.constraint;
+  if (error?.code === "23505") error.code = "ER_DUP_ENTRY";
+  else if (error?.code === "23503") error.code = "ER_NO_REFERENCED_ROW_2";
+  else if (error?.code === "42703") error.code = "ER_BAD_FIELD_ERROR";
+  else if (error?.code === "42P01") error.code = "ER_NO_SUCH_TABLE";
+  return error;
+};
+
+const mysqlResult = (result, returningKey) => {
+  const rows = result.rows || [];
+  const command = String(result.command || "").toUpperCase();
+  const insertId = returningKey ? (rows[0]?.[returningKey] ?? null) : null;
+  return {
+    affectedRows: Number(result.rowCount || 0),
+    rowCount: Number(result.rowCount || 0),
+    insertId: insertId === null ? null : Number(insertId),
+    rows,
+    fields: result.fields,
+    command: result.command,
+  };
+};
+
+const executeOn = async (client, sql, params = []) => {
+  if (typeof sql !== "string" || !sql.trim()) {
     throw new Error("SQL query must be a non-empty string");
   }
 
-  ensureParams(params);
+  if (
+    !Array.isArray(params) &&
+    (params === null || typeof params !== "object")
+  ) {
+    throw new Error("SQL parameters must be an array or object");
+  }
 
-  const [result] = await db.execute(sql, params);
-  return result;
+  let prepared;
+
+  try {
+    prepared = prepareSql(sql);
+
+    const result = await client.query(prepared.sql, params);
+
+    return mysqlResult(result, prepared.returningKey);
+  } catch (error) {
+    console.error("\n========== POSTGRESQL QUERY ERROR ==========");
+    console.error("Error code:", error?.code);
+    console.error("Error message:", error?.message);
+    console.error("SQL executed:\n", prepared?.sql || sql);
+    console.error(
+      "Parameter types:",
+      Array.isArray(params)
+        ? params.map((value) => typeof value)
+        : "Named parameters",
+    );
+    console.error("============================================\n");
+
+    throw translateError(error);
+  }
 };
 
-/**
- * Runs `work` inside one transaction on a single pooled connection: commit if
- * it resolves, roll back (and rethrow) if it throws. `work` receives a
- * `{ execute(sql, params) }` with the same contract as `safeExecute`, and must
- * use it for every statement that belongs to the transaction.
- */
+const legacyExecute = async (client, sql, params = []) => {
+  const result = await executeOn(client, sql, params);
+  return result.command === "SELECT" ? [result.rows, result.fields] : [result];
+};
+
+const wrapConnection = (client) => ({
+  execute: (sql, params = []) => legacyExecute(client, sql, params),
+  query: (sql, params = []) => legacyExecute(client, sql, params),
+  beginTransaction: () => client.query("BEGIN"),
+  commit: () => client.query("COMMIT"),
+  rollback: () => client.query("ROLLBACK"),
+  release: () => client.release(),
+  destroy: () => client.release(true),
+});
+
+// A small mysql2-shaped facade keeps service behavior stable while queries run
+// on PostgreSQL. Services can be converted incrementally without two drivers.
+export const db = {
+  getConnection: async () => wrapConnection(await pool.connect()),
+  execute: (sql, params = []) => legacyExecute(pool, sql, params),
+  query: (sql, params = []) => legacyExecute(pool, sql, params),
+  end: () => pool.end(),
+};
+
+export const safeExecute = async (sql, params = []) => {
+  const result = await executeOn(pool, sql, params);
+  return result.command === "SELECT" ? result.rows : result;
+};
+
 export const withTransaction = async (work) => {
-  const connection = await db.getConnection();
+  const client = await pool.connect();
   try {
-    await connection.beginTransaction();
+    await client.query("BEGIN");
     const result = await work({
-      execute: async (sql, params) => {
-        if (typeof sql !== "string" || sql.trim().length === 0) {
-          throw new Error("SQL query must be a non-empty string");
-        }
-        ensureParams(params);
-        const [rows] = await connection.execute(sql, params);
-        return rows;
+      execute: async (sql, params = []) => {
+        const response = await executeOn(client, sql, params);
+        return response.command === "SELECT" ? response.rows : response;
       },
     });
-    await connection.commit();
+    await client.query("COMMIT");
     return result;
   } catch (error) {
     try {
-      await connection.rollback();
+      await client.query("ROLLBACK");
     } catch (rollbackError) {
-      // The original failure is the one worth reporting.
       console.error("Transaction rollback failed:", rollbackError?.code);
     }
     throw error;
   } finally {
-    connection.release();
+    client.release();
   }
 };
+
+export const closeDatabase = () => pool.end();

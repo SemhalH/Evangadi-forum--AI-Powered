@@ -21,7 +21,7 @@ const mapAnswer = (row) => ({
 // A hidden or removed question takes no new answers and lists none.
 const getQuestionOwner = async (questionId) => {
   const rows = await safeExecute(
-    "SELECT question_id, user_id FROM questions WHERE question_id = ? AND moderation_status = 'visible' AND is_deleted = 0 LIMIT 1",
+    "SELECT question_id, user_id FROM questions WHERE question_id = ? AND moderation_status = 'visible' AND is_deleted = FALSE LIMIT 1",
     [questionId],
   );
   if (rows.length === 0) {
@@ -95,7 +95,7 @@ export const deleteAnswerService = async (answerId, userID) => {
   // 3. Soft-delete the answer while preserving the question relationship
   await safeExecute(
     `UPDATE answers
-     SET is_deleted = 1, deleted_at = CURRENT_TIMESTAMP,
+     SET is_deleted = TRUE, deleted_at = CURRENT_TIMESTAMP,
          moderation_status = 'deleted', updated_at = CURRENT_TIMESTAMP
      WHERE answer_id = ?`,
     [answerId],
@@ -124,7 +124,7 @@ export const getAnswersService = async ({
   const countRows = await safeExecute(
     `SELECT COUNT(*) AS total
      FROM answers a
-     WHERE a.question_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = 0`,
+     WHERE a.question_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = FALSE`,
     [questionId],
   );
   const totalItems = Number(countRows?.[0]?.total || 0);
@@ -148,7 +148,7 @@ export const getAnswersService = async ({
       u.last_name AS lastName
     FROM answers a
     JOIN users u ON u.user_id = a.user_id
-    WHERE a.question_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = 0
+    WHERE a.question_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = FALSE
     ORDER BY ${getAnswersSortSql(sortBy)}, a.answer_id ${
       sortBy === "oldest" ? "ASC" : "DESC"
     }
@@ -186,7 +186,7 @@ export const getSingleAnswerService = async (answerId) => {
       u.last_name AS lastName
     FROM answers a
     JOIN users u ON u.user_id = a.user_id
-    WHERE a.answer_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = 0
+    WHERE a.answer_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = FALSE
     LIMIT 1
   `;
   const rows = await safeExecute(sql, [answerId]);

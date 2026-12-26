@@ -41,7 +41,7 @@ export const createReportService = async ({
   const visibleOnly =
     targetType === "user"
       ? ""
-      : " AND moderation_status = 'visible' AND is_deleted = 0";
+      : " AND moderation_status = 'visible' AND is_deleted = FALSE";
   const targets = await safeExecute(
     `SELECT ${selectColumns} FROM ${table} WHERE ${key} = ?${visibleOnly} LIMIT 1`,
     [parsedTargetId],

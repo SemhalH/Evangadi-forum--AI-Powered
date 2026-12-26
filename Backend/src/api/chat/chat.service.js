@@ -178,10 +178,10 @@ export const listChatSessionsService = async ({
   const rows = await safeExecute(
     `SELECT session_id, title, is_archived, created_at, updated_at
      FROM chat_sessions
-     WHERE user_id = ? AND (? = 1 OR is_archived = 0)
+     WHERE user_id = ? AND (? = TRUE OR is_archived = FALSE)
      ORDER BY updated_at DESC, session_id DESC
      LIMIT 50`,
-    [userId, showArchived ? 1 : 0],
+    [userId, showArchived],
   );
   return { sessions: rows, total: rows.length };
 };
@@ -220,7 +220,10 @@ export const updateChatSessionService = async ({
   const params = [];
   if (title !== undefined) {
     const normalizedTitle = toSingleLine(title);
-    if (!normalizedTitle || Array.from(normalizedTitle).length > MAX_TITLE_LENGTH) {
+    if (
+      !normalizedTitle ||
+      Array.from(normalizedTitle).length > MAX_TITLE_LENGTH
+    ) {
       throw new BadRequestError("title must be between 1 and 255 characters");
     }
     updates.push("title = ?");
@@ -228,7 +231,7 @@ export const updateChatSessionService = async ({
   }
   if (isArchived !== undefined) {
     updates.push("is_archived = ?");
-    params.push(isArchived === true || isArchived === "true" ? 1 : 0);
+    params.push(isArchived === true || isArchived === "true");
   }
   if (!updates.length)
     throw new BadRequestError("At least one field must be provided");

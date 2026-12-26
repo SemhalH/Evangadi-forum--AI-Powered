@@ -83,10 +83,10 @@ export const getAdminOverviewService = async ({ actorRole } = {}) => {
   const isAdmin = actorRole === "admin";
   const counts = {
     questionCount: await count(
-      "SELECT COUNT(*) AS total FROM questions WHERE is_deleted=0",
+      "SELECT COUNT(*) AS total FROM questions WHERE is_deleted=FALSE",
     ),
     answerCount: await count(
-      "SELECT COUNT(*) AS total FROM answers WHERE is_deleted=0",
+      "SELECT COUNT(*) AS total FROM answers WHERE is_deleted=FALSE",
     ),
     pendingReportCount: await count(
       "SELECT COUNT(*) AS total FROM reports WHERE status='pending'",
@@ -105,7 +105,9 @@ export const getAdminOverviewService = async ({ actorRole } = {}) => {
   if (isAdmin) {
     // Platform-wide figures (every user's documents, account totals) are
     // shown to administrators only.
-    counts.documentCount = await count("SELECT COUNT(*) AS total FROM documents");
+    counts.documentCount = await count(
+      "SELECT COUNT(*) AS total FROM documents",
+    );
     counts.userCount = await count("SELECT COUNT(*) AS total FROM users");
     counts.activeUserCount = await count(
       `SELECT COUNT(*) AS total FROM users WHERE ${EFFECTIVELY_ACTIVE}`,
@@ -291,9 +293,10 @@ export const updateAdminUserRoleService = async ({
       role !== "admin" &&
       target.account_status === "active"
     ) {
-      // Locking reads: concurrent demotions cannot both see two admins.
+      // PostgreSQL advisory locks serialize final-admin checks across rows.
+      await tx.execute("SELECT pg_advisory_xact_lock(8462701)", []);
       const activeAdmins = await tx.execute(
-        "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active' FOR UPDATE",
+        "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active'",
         [],
       );
       if (Number(activeAdmins[0]?.total || 0) <= 1)
@@ -389,8 +392,9 @@ export const updateAdminUserAccountStateService = async ({
       target.role === "admin" &&
       target.account_status === "active"
     ) {
+      await tx.execute("SELECT pg_advisory_xact_lock(8462701)", []);
       const activeAdmins = await tx.execute(
-        "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active' FOR UPDATE",
+        "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active'",
         [],
       );
       if (Number(activeAdmins[0]?.total || 0) <= 1)
@@ -533,7 +537,11 @@ export const listAdminAnswersService = async ({
  * Every user's documents, for the administrator's Documents tab (the RAG
  * library API lists only the caller's own documents).
  */
-export const listAdminDocumentsService = async ({ page, limit, search } = {}) => {
+export const listAdminDocumentsService = async ({
+  page,
+  limit,
+  search,
+} = {}) => {
   const filter = buildSearchFilter(search, [
     "d.title",
     "d.status",
@@ -576,7 +584,7 @@ export const moderateQuestionService = async ({
     await tx.execute(
       `UPDATE questions
        SET moderation_status = ?, moderated_by = ?, moderated_at = CURRENT_TIMESTAMP,
-           is_deleted = CASE WHEN ? = 'deleted' THEN 1 ELSE 0 END,
+           is_deleted = CASE WHEN ? = 'deleted' THEN TRUE ELSE FALSE END,
            deleted_at = CASE WHEN ? = 'deleted' THEN CURRENT_TIMESTAMP ELSE NULL END,
            updated_at = CURRENT_TIMESTAMP
        WHERE question_id = ?`,
@@ -622,7 +630,7 @@ export const moderateAnswerService = async ({
     await tx.execute(
       `UPDATE answers
        SET moderation_status = ?, moderated_by = ?, moderated_at = CURRENT_TIMESTAMP,
-           is_deleted = CASE WHEN ? = 'deleted' THEN 1 ELSE 0 END,
+           is_deleted = CASE WHEN ? = 'deleted' THEN TRUE ELSE FALSE END,
            deleted_at = CASE WHEN ? = 'deleted' THEN CURRENT_TIMESTAMP ELSE NULL END,
            updated_at = CURRENT_TIMESTAMP
        WHERE answer_id = ?`,
@@ -807,7 +815,9 @@ const cleanNote = (note) =>
 
 /** The author of a reported question or answer (null for profiles or gone content). */
 const reportedAuthorId = async (tx, report) => {
-  const table = { question: "questions", answer: "answers" }[report.target_type];
+  const table = { question: "questions", answer: "answers" }[
+    report.target_type
+  ];
   if (!table) return null;
   const rows = await tx.execute(
     `SELECT user_id AS author_id FROM ${table} WHERE ${report.target_type}_id=? LIMIT 1`,
@@ -977,12 +987,12 @@ export const resolveAdminReportService = async ({
     if (action === "delete") {
       if (report.target_type === "question") {
         await tx.execute(
-          "UPDATE questions SET is_deleted=1, deleted_at=CURRENT_TIMESTAMP, moderation_status='deleted', moderated_by=?, moderated_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE question_id=?",
+          "UPDATE questions SET is_deleted=TRUE, deleted_at=CURRENT_TIMESTAMP, moderation_status='deleted', moderated_by=?, moderated_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE question_id=?",
           [actorId, report.target_id],
         );
       } else if (report.target_type === "answer") {
         await tx.execute(
-          "UPDATE answers SET is_deleted=1, deleted_at=CURRENT_TIMESTAMP, moderation_status='deleted', moderated_by=?, moderated_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE answer_id=?",
+          "UPDATE answers SET is_deleted=TRUE, deleted_at=CURRENT_TIMESTAMP, moderation_status='deleted', moderated_by=?, moderated_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE answer_id=?",
           [actorId, report.target_id],
         );
       }
@@ -1022,8 +1032,9 @@ export const resolveAdminReportService = async ({
       }
 
       if (target.role === "admin" && target.account_status === "active") {
+        await tx.execute("SELECT pg_advisory_xact_lock(8462701)", []);
         const activeAdmins = await tx.execute(
-          "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active' FOR UPDATE",
+          "SELECT COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active'",
           [],
         );
         if (Number(activeAdmins[0]?.total || 0) <= 1)

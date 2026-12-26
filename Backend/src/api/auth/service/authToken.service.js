@@ -56,13 +56,16 @@ export const getTokenTtlMinutes = (purpose, env = process.env) => {
   assertPurpose(purpose);
   const maximum = DEFAULT_TTL_MINUTES[purpose];
   const configured = Number(env[TTL_ENV_NAMES[purpose]]);
-  return Number.isInteger(configured) && configured >= 1 && configured <= maximum
+  return Number.isInteger(configured) &&
+    configured >= 1 &&
+    configured <= maximum
     ? configured
     : maximum;
 };
 
 /** A new random token, safe to put in a URL. */
-export const generateToken = () => randomBytes(TOKEN_BYTES).toString("base64url");
+export const generateToken = () =>
+  randomBytes(TOKEN_BYTES).toString("base64url");
 
 /** The value stored (and looked up) in the database: lowercase hex SHA-256. */
 export const hashToken = (token) =>
@@ -102,7 +105,7 @@ export const issueToken = async ({ userId, purpose }, executor) => {
     const token = generateToken();
     await tx.execute(
       `INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at)
-       VALUES (?, ?, ?, NOW() + INTERVAL ? SECOND)`,
+       VALUES (?, ?, ?, NOW() + (? * INTERVAL '1 second'))`,
       [userId, purpose, hashToken(token), expiresInMinutes * 60],
     );
     return { token, expiresInMinutes };
@@ -152,7 +155,7 @@ export const consumeToken = async (
  */
 export const purgeStaleTokens = async () => {
   const result = await safeExecute(
-    "DELETE FROM auth_tokens WHERE expires_at < NOW() - INTERVAL ? DAY",
+    "DELETE FROM auth_tokens WHERE expires_at < NOW() - (? * INTERVAL '1 day')",
     [STALE_AFTER_DAYS],
   );
   return result?.affectedRows ?? 0;

@@ -154,6 +154,7 @@ const toFeedSummary = (row) => ({
 /**
  * Lists questions with optional keyword search and 'mine' filter.
  */
+
 export const getQuestionsService = async ({
   search,
   mine,
@@ -162,10 +163,16 @@ export const getQuestionsService = async ({
   limit,
 }) => {
   const pagination = normalizePagination({ page, limit });
-  let whereClauses = ["q.moderation_status = 'visible'", "q.is_deleted = 0"];
-  let params = [];
+
+  const whereClauses = [
+    "q.moderation_status = 'visible'",
+    "q.is_deleted = FALSE",
+  ];
+
+  const params = [];
 
   const isMine = mine === true || mine === "true" || mine === 1 || mine === "1";
+
   if (isMine && userId) {
     whereClauses.push("q.user_id = ?");
     params.push(userId);
@@ -177,53 +184,73 @@ export const getQuestionsService = async ({
     params.push(term, term);
   }
 
-  const whereSql =
-    whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+  const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
 
-  // One query gives the page count and the totals for the whole filtered feed.
+  // Calculate feed totals.
   const summarySql = `
-    SELECT COUNT(*) AS questions,
-           COALESCE(SUM(t.answerCount), 0) AS replies,
-           COALESCE(SUM(t.answerCount = 0), 0) AS unanswered,
-           COALESCE(SUM(t.user_id = ?), 0) AS yours
+    SELECT
+      COUNT(*) AS questions,
+      COALESCE(SUM(t.answercount), 0) AS replies,
+      COALESCE(
+        SUM(CASE WHEN t.answercount = 0 THEN 1 ELSE 0 END),
+        0
+      ) AS unanswered,
+      COALESCE(
+        SUM(CASE WHEN t.user_id = ? THEN 1 ELSE 0 END),
+        0
+      ) AS yours
     FROM (
-      SELECT q.question_id, q.user_id,
-             (SELECT COUNT(*) FROM answers a
-               WHERE a.question_id = q.question_id
-                 AND a.moderation_status = 'visible' AND a.is_deleted = 0
-             ) AS answerCount
+      SELECT
+        q.question_id,
+        q.user_id,
+        (
+          SELECT COUNT(*)
+          FROM answers a
+          WHERE a.question_id = q.question_id
+            AND a.moderation_status = 'visible'
+            AND a.is_deleted = FALSE
+        ) AS answercount
       FROM questions q
       ${whereSql}
     ) t
   `;
 
   const summaryRows = await safeExecute(summarySql, [userId ?? 0, ...params]);
+
   const summary = toFeedSummary(summaryRows?.[0]);
+
   const totalItems = summary.questions;
+
   const meta = buildPaginationMeta({
     page: pagination.page,
     limit: pagination.limit,
     totalItems,
   });
+
   const offset = (meta.currentPage - 1) * meta.limit;
 
+  // Fetch questions and their answer counts.
   const sql = `
-    SELECT 
+    SELECT
       q.question_id AS id,
-      q.question_hash AS questionHash,
+      q.question_hash AS "questionHash",
       q.title,
       q.content,
-      q.created_at AS createdAt,
-      q.updated_at AS updatedAt,
+      q.created_at AS "createdAt",
+      q.updated_at AS "updatedAt",
       u.user_id AS author_id,
       u.first_name AS author_firstName,
       u.last_name AS author_lastName,
-      COUNT(a.answer_id) AS answerCount
+      (
+        SELECT COUNT(*)
+        FROM answers a
+        WHERE a.question_id = q.question_id
+          AND a.moderation_status = 'visible'
+          AND a.is_deleted = FALSE
+      ) AS "answerCount"
     FROM questions q
     JOIN users u ON q.user_id = u.user_id
-    LEFT JOIN answers a ON q.question_id = a.question_id AND a.moderation_status = 'visible' AND a.is_deleted = 0
     ${whereSql}
-    GROUP BY q.question_id
     ORDER BY q.created_at DESC, q.question_id DESC
     LIMIT ? OFFSET ?
   `;
@@ -256,32 +283,39 @@ export const getQuestionsService = async ({
   };
 };
 
+
 /**
  * Fetches single question by questionHash along with all its answers.
  */
+
 export const getSingleQuestionService = async (
   questionHash,
   { page, limit } = {},
 ) => {
   const pagination = normalizePagination({ page, limit });
+
   const questionSql = `
-    SELECT 
+    SELECT
       q.question_id AS id,
-      q.question_hash AS questionHash,
+      q.question_hash AS "questionHash",
       q.title,
       q.content,
-      q.created_at AS createdAt,
-      q.updated_at AS updatedAt,
+      q.created_at AS "createdAt",
+      q.updated_at AS "updatedAt",
       u.user_id AS author_id,
       u.first_name AS author_firstName,
       u.last_name AS author_lastName
     FROM questions q
     JOIN users u ON q.user_id = u.user_id
-    WHERE q.question_hash = ? AND q.moderation_status = 'visible' AND q.is_deleted = 0
+    WHERE
+      q.question_hash = ?
+      AND q.moderation_status = 'visible'
+      AND q.is_deleted = FALSE
     LIMIT 1
   `;
 
   const questionRows = await safeExecute(questionSql, [questionHash]);
+
   if (!questionRows || questionRows.length === 0) {
     throw new NotFoundError("Question not found");
   }
@@ -291,29 +325,38 @@ export const getSingleQuestionService = async (
   const answersCountSql = `
     SELECT COUNT(*) AS total
     FROM answers a
-    WHERE a.question_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = 0
+    WHERE
+      a.question_id = ?
+      AND a.moderation_status = 'visible'
+      AND a.is_deleted = FALSE
   `;
+
   const countRows = await safeExecute(answersCountSql, [q.id]);
   const totalItems = Number(countRows?.[0]?.total || 0);
+
   const answersMeta = buildPaginationMeta({
     page: pagination.page,
     limit: pagination.limit,
     totalItems,
   });
+
   const offset = (answersMeta.currentPage - 1) * answersMeta.limit;
 
   const answersSql = `
-    SELECT 
+    SELECT
       a.answer_id AS id,
       a.content,
-      a.created_at AS createdAt,
-      a.updated_at AS updatedAt,
+      a.created_at AS "createdAt",
+      a.updated_at AS "updatedAt",
       u.user_id AS author_id,
       u.first_name AS author_firstName,
       u.last_name AS author_lastName
     FROM answers a
     JOIN users u ON a.user_id = u.user_id
-    WHERE a.question_id = ? AND a.moderation_status = 'visible' AND a.is_deleted = 0
+    WHERE
+      a.question_id = ?
+      AND a.moderation_status = 'visible'
+      AND a.is_deleted = FALSE
     ORDER BY a.created_at ASC, a.answer_id ASC
     LIMIT ? OFFSET ?
   `;
@@ -385,7 +428,7 @@ export const searchQuestionsSemanticService = async ({
     SELECT qv.question_id, qv.embedding, qv.source_text, q.title, q.content
     FROM question_vectors qv
     JOIN questions q ON q.question_id = qv.question_id
-    WHERE qv.status = 'ready' AND q.moderation_status = 'visible' AND q.is_deleted = 0
+    WHERE qv.status = 'ready' AND q.moderation_status = 'visible' AND q.is_deleted = FALSE
   `;
   const vectorRows = await safeExecute(vectorsSql, []);
 
@@ -439,23 +482,30 @@ export const searchQuestionsSemanticService = async ({
   const placeholders = questionIds.map(() => "?").join(",");
 
   const detailsSql = `
-    SELECT 
-      q.question_id AS id,
-      q.question_hash AS questionHash,
-      q.title,
-      q.content,
-      q.created_at AS createdAt,
-      q.updated_at AS updatedAt,
-      u.user_id AS author_id,
-      u.first_name AS author_firstName,
-      u.last_name AS author_lastName,
-      COUNT(DISTINCT a.answer_id) AS answerCount
-    FROM questions q
-    JOIN users u ON q.user_id = u.user_id
-    LEFT JOIN answers a ON q.question_id = a.question_id AND a.moderation_status = 'visible' AND a.is_deleted = 0
-    WHERE q.question_id IN (${placeholders}) AND q.moderation_status = 'visible' AND q.is_deleted = 0
-    GROUP BY q.question_id, u.user_id
-  `;
+  SELECT
+    q.question_id AS id,
+    q.question_hash AS "questionHash",
+    q.title,
+    q.content,
+    q.created_at AS "createdAt",
+    q.updated_at AS "updatedAt",
+    u.user_id AS author_id,
+    u.first_name AS author_firstName,
+    u.last_name AS author_lastName,
+    (
+      SELECT COUNT(*)
+      FROM answers a
+      WHERE a.question_id = q.question_id
+        AND a.moderation_status = 'visible'
+        AND a.is_deleted = FALSE
+    ) AS "answerCount"
+  FROM questions q
+  JOIN users u ON q.user_id = u.user_id
+  WHERE
+    q.question_id IN (${placeholders})
+    AND q.moderation_status = 'visible'
+    AND q.is_deleted = FALSE
+`;
 
   const detailRows = await safeExecute(detailsSql, questionIds);
   const detailsMap = new Map();
@@ -526,7 +576,7 @@ export const getSimilarQuestionsService = async ({
       qv.source_text
     FROM questions q
     LEFT JOIN question_vectors qv ON q.question_id = qv.question_id
-    WHERE q.question_hash = ? AND q.moderation_status = 'visible' AND q.is_deleted = 0
+    WHERE q.question_hash = ? AND q.moderation_status = 'visible' AND q.is_deleted = FALSE
     LIMIT 1
   `;
   const sourceRows = await safeExecute(sourceSql, [questionHash]);
@@ -562,7 +612,7 @@ export const getSimilarQuestionsService = async ({
     FROM question_vectors qv
     JOIN questions q ON q.question_id = qv.question_id
     WHERE qv.status = 'ready' AND qv.question_id != ?
-      AND q.moderation_status = 'visible' AND q.is_deleted = 0
+      AND q.moderation_status = 'visible' AND q.is_deleted = FALSE
   `;
   const otherRows = await safeExecute(otherVectorsSql, [sourceQuestionId]);
 
@@ -607,24 +657,30 @@ export const getSimilarQuestionsService = async ({
   const placeholders = questionIds.map(() => "?").join(",");
 
   const detailsSql = `
-    SELECT 
-      q.question_id AS id,
-      q.question_hash AS questionHash,
-      q.title,
-      q.content,
-      q.created_at AS createdAt,
-      q.updated_at AS updatedAt,
-      u.user_id AS author_id,
-      u.first_name AS author_firstName,
-      u.last_name AS author_lastName,
-      COUNT(DISTINCT a.answer_id) AS answerCount
-    FROM questions q
-    JOIN users u ON q.user_id = u.user_id
-    LEFT JOIN answers a ON q.question_id = a.question_id AND a.moderation_status = 'visible' AND a.is_deleted = 0
-    WHERE q.question_id IN (${placeholders}) AND q.moderation_status = 'visible' AND q.is_deleted = 0
-    GROUP BY q.question_id, u.user_id
-  `;
-
+  SELECT
+    q.question_id AS id,
+    q.question_hash AS "questionHash",
+    q.title,
+    q.content,
+    q.created_at AS "createdAt",
+    q.updated_at AS "updatedAt",
+    u.user_id AS author_id,
+    u.first_name AS author_firstName,
+    u.last_name AS author_lastName,
+    (
+      SELECT COUNT(*)
+      FROM answers a
+      WHERE a.question_id = q.question_id
+        AND a.moderation_status = 'visible'
+        AND a.is_deleted = FALSE
+    ) AS "answerCount"
+  FROM questions q
+  JOIN users u ON q.user_id = u.user_id
+  WHERE
+    q.question_id IN (${placeholders})
+    AND q.moderation_status = 'visible'
+    AND q.is_deleted = FALSE
+`;
   const detailRows = await safeExecute(detailsSql, questionIds);
   const detailsMap = new Map();
   for (const r of detailRows) {
@@ -686,7 +742,7 @@ export const updateQuestionService = async ({
 
   await safeExecute(
     `UPDATE questions SET title = ?, content = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE question_id = ? AND is_deleted = 0`,
+     WHERE question_id = ? AND is_deleted = FALSE`,
     [title, content, question.question_id],
   );
 
@@ -716,7 +772,7 @@ export const deleteQuestionService = async ({ questionHash, userId }) => {
 
   await safeExecute(
     `UPDATE questions
-     SET is_deleted = 1, deleted_at = CURRENT_TIMESTAMP,
+     SET is_deleted = TRUE, deleted_at = CURRENT_TIMESTAMP,
          moderation_status = 'deleted', updated_at = CURRENT_TIMESTAMP
      WHERE question_id = ?`,
     [question.question_id],
