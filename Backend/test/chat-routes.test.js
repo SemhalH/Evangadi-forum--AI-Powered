@@ -161,7 +161,7 @@ describe("rename, archive and delete over HTTP", () => {
     assert.equal(renamed.body.data.title, "Two lines");
 
     const archived = await call(`/sessions/${id}`, { method: "PATCH", body: { isArchived: true }, user: 1 });
-    assert.equal(archived.body.data.is_archived, 1);
+    assert.equal(archived.body.data.is_archived, true);
     assert.equal((await call("/sessions", { user: 1 })).body.data.length, 0);
     assert.equal((await call("/sessions?includeArchived=true", { user: 1 })).body.data.length, 1);
 

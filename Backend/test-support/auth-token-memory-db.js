@@ -52,9 +52,9 @@ export const createAuthTokenMemoryDb = ({ users = [1, 2], now = 1_700_000_000_00
     }
 
     if (
-      sql ===
-      "INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, NOW() + INTERVAL ? SECOND)"
-    ) {
+  sql ===
+  "INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (?, ?, ?, NOW() + (? * INTERVAL '1 second'))"
+  ){
       const [userId, purpose, tokenHash, seconds] = params;
       if (!state.users.has(userId)) {
         throw Object.assign(new Error("FK users"), { code: "ER_NO_REFERENCED_ROW_2" });
@@ -100,7 +100,10 @@ export const createAuthTokenMemoryDb = ({ users = [1, 2], now = 1_700_000_000_00
       ];
     }
 
-    if (sql === "DELETE FROM auth_tokens WHERE expires_at < NOW() - INTERVAL ? DAY") {
+    if (
+      sql ===
+      "DELETE FROM auth_tokens WHERE expires_at < NOW() - (? * INTERVAL '1 day')"
+    ) {
       const cutoff = state.now - params[0] * 24 * 60 * 60 * 1000;
       const before = state.tokens.length;
       state.tokens = state.tokens.filter((t) => !(t.expires_at < cutoff));

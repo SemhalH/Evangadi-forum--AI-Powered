@@ -63,7 +63,7 @@ export const createChatMemoryDb = ({ users = [1, 2] } = {}) => {
         session_id: state.nextSessionId++,
         user_id: p[0],
         title: p[1],
-        is_archived: 0,
+        is_archived: false,
         created_at: tick(),
         updated_at: tick(),
       };
@@ -136,8 +136,14 @@ export const createChatMemoryDb = ({ users = [1, 2] } = {}) => {
 
     if (sql.startsWith("SELECT session_id, title, is_archived, created_at, updated_at FROM chat_sessions WHERE user_id = ?")) {
       const rows = state.sessions
-        .filter((s) => s.user_id === p[0] && (p[1] === 1 || !s.is_archived))
-        .sort((a, b) => b.updated_at - a.updated_at || b.session_id - a.session_id)
+        .filter(
+          (s) =>
+            s.user_id === p[0] &&
+            (p[1] === true || p[1] === 1 || !s.is_archived),
+        )
+        .sort(
+          (a, b) => b.updated_at - a.updated_at || b.session_id - a.session_id,
+        )
         .slice(0, limitOf(sql, 1000))
         .map(({ user_id, ...rest }) => ({ ...rest })); // eslint-disable-line no-unused-vars
       return [rows];

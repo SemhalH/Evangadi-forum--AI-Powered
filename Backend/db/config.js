@@ -192,32 +192,71 @@ export const db = {
 };
 
 export const safeExecute = async (sql, params = []) => {
-  const result = await executeOn(pool, sql, params);
-  return result.command === "SELECT" ? result.rows : result;
+  const result = await db.execute(sql, params);
+
+  // SELECT queries return [rows, fields] in the legacy MySQL facade.
+  if (
+    Array.isArray(result) &&
+    result.length === 2 &&
+    Array.isArray(result[0])
+  ) {
+    return result[0];
+  }
+
+  // INSERT, UPDATE, and DELETE return [result].
+  return Array.isArray(result) ? result[0] : result;
 };
 
+
 export const withTransaction = async (work) => {
-  const client = await pool.connect();
+  const connection = await db.getConnection();
+
   try {
-    await client.query("BEGIN");
+    await connection.beginTransaction();
+
     const result = await work({
-      execute: async (sql, params = []) => {
-        const response = await executeOn(client, sql, params);
-        return response.command === "SELECT" ? response.rows : response;
+      execute: async (sql, params) => {
+        // Validate SQL and parameters, even when using a mocked database.
+        if (typeof sql !== "string" || !sql.trim()) {
+          throw new Error("SQL statement must be a non-empty string");
+        }
+
+        if (params === undefined || params === null) {
+          throw new Error("SQL parameters must be provided");
+        }
+
+        prepareSql(sql, params);
+
+        const response = await connection.execute(sql, params);
+
+        // Unwrap SELECT results from the MySQL-compatible facade.
+        if (
+          Array.isArray(response) &&
+          response.length === 2 &&
+          Array.isArray(response[0])
+        ) {
+          return response[0];
+        }
+
+        // Unwrap INSERT, UPDATE, and DELETE results.
+        return Array.isArray(response) ? response[0] : response;
       },
     });
-    await client.query("COMMIT");
+
+    await connection.commit();
     return result;
   } catch (error) {
     try {
-      await client.query("ROLLBACK");
+      await connection.rollback();
     } catch (rollbackError) {
       console.error("Transaction rollback failed:", rollbackError?.code);
     }
+
     throw error;
   } finally {
-    client.release();
+    connection.release();
   }
 };
+
 
 export const closeDatabase = () => pool.end();

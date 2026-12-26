@@ -49,7 +49,7 @@ beforeEach(() => {
 });
 
 const find = (fragment) => statements.find((sql) => sql.includes(fragment));
-const VISIBLE = /q\.moderation_status = 'visible' AND q\.is_deleted = 0/;
+const VISIBLE = /q\.moderation_status = 'visible' AND q\.is_deleted = FALSE/;
 
 test("semantic search only considers and returns visible questions", async () => {
   await searchQuestionsSemanticService({
@@ -75,7 +75,7 @@ test("a hidden question takes no answers and lists none", async () => {
     NotFoundError,
   );
   for (const sql of statements.filter((s) => s.includes("FROM questions"))) {
-    assert.match(sql, /moderation_status = 'visible' AND is_deleted = 0/);
+    assert.match(sql, /moderation_status = 'visible' AND is_deleted = FALSE/);
   }
 });
 
@@ -91,7 +91,7 @@ test("hidden or removed content cannot be reported; profiles still can", async (
       }),
       NotFoundError,
     );
-    assert.match(statements[0], /moderation_status = 'visible' AND is_deleted = 0/);
+    assert.match(statements[0], /moderation_status = 'visible' AND is_deleted = FALSE/);
   }
   statements = [];
   await assert.rejects(

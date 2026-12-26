@@ -175,7 +175,7 @@ test("GET /api/profile returns the profile, stats and visible activity", async (
   // Hidden or removed content is never counted or listed.
   for (const fragment of ["COUNT(*) AS total FROM questions", "COUNT(*) AS total FROM answers", "FROM questions q WHERE", "FROM answers a JOIN"]) {
     const sql = statements.find((s) => s.includes(fragment));
-    assert.match(sql, /moderation_status = 'visible' AND (q\.|a\.)?is_deleted = 0/, fragment);
+    assert.match(sql, /moderation_status = 'visible' AND (q\.|a\.)?is_deleted = FALSE/, fragment);
   }
 });
 

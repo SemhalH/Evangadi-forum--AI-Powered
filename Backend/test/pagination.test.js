@@ -169,11 +169,24 @@ const adminRows = (sql) => {
   return null;
 };
 
+
 const fakeExecute = async (rawSql, params = []) => {
   const sql = rawSql.replace(/\s+/g, " ").trim();
   queries.push({ sql, params });
 
-  if (sql.startsWith("SELECT account_status, suspended_until, email_verified_at, token_version FROM users")) {
+  const page = (rows) => {
+    const [rawLimit, rawOffset] = params.slice(-2);
+    const limit = Number(rawLimit);
+    const offset = Number(rawOffset);
+
+    return [rows.slice(offset, offset + limit)];
+  };
+
+  if (
+    sql.startsWith(
+      "SELECT account_status, suspended_until, email_verified_at, token_version FROM users",
+    )
+  ) {
     return [
       [
         {
@@ -185,15 +198,12 @@ const fakeExecute = async (rawSql, params = []) => {
       ],
     ];
   }
+
   if (sql.startsWith("SELECT role, account_status FROM users")) {
     return [[{ role, account_status: "active" }]];
   }
-  const page = (rows) => {
-    const [limit, offset] = params.slice(-2);
-    return [rows.slice(offset, offset + limit)];
-  };
 
-  // Question feed: one query counts it and totals it.
+  // Question feed totals
   if (sql.includes("AS questions") && sql.includes("AS yours")) {
     return [
       [
@@ -206,32 +216,59 @@ const fakeExecute = async (rawSql, params = []) => {
       ],
     ];
   }
+
+  // Single question lookup
   if (sql.includes("WHERE q.question_hash = ?")) {
     return [[{ ...questions[0], id: 1, questionHash: HASH }]];
   }
+
   if (sql.startsWith("SELECT question_id, user_id FROM questions")) {
     return [[{ question_id: 1, user_id: 7 }]];
   }
+
+  // Answer count
   if (sql.includes("COUNT(*) AS total FROM answers a")) {
     return [[{ total: String(answers.length) }]];
   }
-  if (sql.includes("FROM answers a") && sql.includes("LIMIT ? OFFSET ?")) {
-    if (sql.includes("JOIN questions q")) return page(answers); // admin
+
+  // Answer pagination.
+  // IMPORTANT: startsWith prevents matching the answers subquery
+  // inside the question feed query.
+  if (
+    sql.startsWith("SELECT a.answer_id") &&
+    sql.includes("FROM answers a") &&
+    sql.includes("LIMIT ? OFFSET ?")
+  ) {
     return page(answers);
   }
-  if (sql.includes("FROM questions q") && sql.includes("LIMIT ? OFFSET ?")) {
-    return page(questions);
+
+  // Regular question feed pagination
+  if (
+    sql.startsWith("SELECT q.question_id AS id") &&
+    sql.includes("FROM questions q JOIN users u ON q.user_id = u.user_id") &&
+    sql.includes("LIMIT ? OFFSET ?")
+  ) {
+    const rows = questions.slice().sort((a, b) => Number(b.id) - Number(a.id));
+
+    return page(rows);
   }
 
-  // Admin lists
+  // Admin list counts
   if (sql.includes("COUNT(*) AS total")) {
     const rows = adminRows(sql);
-    if (rows) return [[{ total: String(rows.length) }]];
+    if (rows) {
+      return [[{ total: String(rows.length) }]];
+    }
   }
+
+  // Other admin list pagination
   if (sql.includes("LIMIT ? OFFSET ?")) {
     const rows = adminRows(sql);
-    if (rows) return page(rows);
+    if (rows) {
+      return page(rows);
+    }
   }
+
   throw new Error(`Unexpected SQL in test: ${sql}`);
 };
 

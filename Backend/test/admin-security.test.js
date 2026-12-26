@@ -110,12 +110,14 @@ const applyReportWrite = (sql, params) => {
   return null;
 };
 
+
 const fakeExecute = async (rawSql, params = []) => {
   const sql = rawSql.replace(/\s+/g, " ").trim();
   queries.push(sql);
 
   if (/^(INSERT|UPDATE|DELETE)/.test(sql)) {
     writes.push({ sql, params });
+
     // Apply account status changes so later requests see them.
     if (/^UPDATE users SET account_status\s*=\s*\?/i.test(sql)) {
       const [status, until, , id] = params;
@@ -124,19 +126,26 @@ const fakeExecute = async (rawSql, params = []) => {
         suspended_until: until,
       });
     }
-    const contentUpdate = sql.match(/^UPDATE (answers|questions) SET moderation_status = ?/);
+
+    const contentUpdate = sql.match(
+      /^UPDATE (answers|questions) SET moderation_status = ?/,
+    );
+
     if (contentUpdate) {
       const [status, , , , id] = params;
       contentState[`${contentUpdate[1]}:${id}`] = status;
     }
+
     const reportRows = applyReportWrite(sql, params);
+
     if (reportRows !== null) {
-      // A write that matched no row changed nothing: keep it out of `writes`.
       if (reportRows === 0) writes.pop();
       return [{ insertId: 99, affectedRows: reportRows }];
     }
+
     return [{ insertId: 99, affectedRows: 1 }];
   }
+
   const byId = () => (users.has(params[0]) ? [users.get(params[0])] : []);
 
   if (
@@ -153,22 +162,73 @@ const fakeExecute = async (rawSql, params = []) => {
   ) {
     return [byId()];
   }
+
   if (sql.includes("FROM users WHERE email = ?")) {
     return [[...users.values()].filter((u) => u.email === params[0])];
   }
+
+  // PostgreSQL admin report-list page queries.
+  if (sql.startsWith("SELECT r.*")) {
+    const filterParams = params.slice(0, -2);
+    let paramIndex = 0;
+    let matchingReports = [...reports.values()];
+
+    if (sql.includes("r.report_id = ?")) {
+      const reportId = Number(filterParams[paramIndex++]);
+      matchingReports = matchingReports.filter(
+        (report) => Number(report.report_id) === reportId,
+      );
+    }
+
+    if (sql.includes("r.status = ?")) {
+      const status = filterParams[paramIndex++];
+      matchingReports = matchingReports.filter(
+        (report) => report.status === status,
+      );
+    }
+
+    if (sql.includes("r.target_type = ?")) {
+      const targetType = filterParams[paramIndex++];
+      matchingReports = matchingReports.filter(
+        (report) => report.target_type === targetType,
+      );
+    }
+
+    if (sql.includes("r.status IN ('pending','under_review')")) {
+      matchingReports = matchingReports.filter((report) =>
+        ["pending", "under_review"].includes(report.status),
+      );
+    }
+
+    const limit = Number(params.at(-2));
+    const offset = Number(params.at(-1));
+
+    return [
+      matchingReports.slice(
+        Number.isFinite(offset) ? offset : 0,
+        (Number.isFinite(offset) ? offset : 0) +
+          (Number.isFinite(limit) ? limit : matchingReports.length),
+      ),
+    ];
+  }
+
   if (sql.startsWith("SELECT * FROM reports")) {
     return [reports.has(params[0]) ? [reports.get(params[0])] : []];
   }
+
   if (sql.includes("FROM reports WHERE reporter_id = ?")) return [[]];
+
   if (sql.startsWith("SELECT answer_id FROM answers")) {
     return [Number(params[0]) === 5 ? [{ answer_id: 5 }] : []];
   }
+
   if (
     sql.startsWith(
       "SELECT answer_id, user_id, moderation_status, is_deleted FROM answers",
     )
   ) {
     const status = contentState[`answers:${Number(params[0])}`];
+
     return [
       status
         ? [
@@ -182,12 +242,14 @@ const fakeExecute = async (rawSql, params = []) => {
         : [],
     ];
   }
+
   if (
     sql.startsWith(
       "SELECT question_id, user_id, moderation_status, is_deleted FROM questions",
     )
   ) {
     const status = contentState[`questions:${Number(params[0])}`];
+
     return [
       status
         ? [
@@ -201,20 +263,42 @@ const fakeExecute = async (rawSql, params = []) => {
         : [],
     ];
   }
-  // Author of reported content (questions/answers maps, then answer 5).
-  const author = sql.match(/^SELECT user_id AS author_id FROM (questions|answers)/);
+
+  // Author of reported content.
+  const author = sql.match(
+    /^SELECT user_id AS author_id FROM (questions|answers)/,
+  );
+
   if (author) {
-    const row = (author[1] === "questions" ? questions : answers).get(params[0]);
+    const row = (author[1] === "questions" ? questions : answers).get(
+      params[0],
+    );
+
     if (row) return [[{ author_id: row.user_id }]];
-    return [author[1] === "answers" && Number(params[0]) === 5 ? [{ author_id: USER }] : []];
+
+    return [
+      author[1] === "answers" && Number(params[0]) === 5
+        ? [{ author_id: USER }]
+        : [],
+    ];
   }
-  if (sql.startsWith("SELECT COUNT(*) AS total FROM answer_comments WHERE answer_id=?")) {
+
+  if (
+    sql.startsWith(
+      "SELECT COUNT(*) AS total FROM answer_comments WHERE answer_id=?",
+    )
+  ) {
     return [[{ total: 2 }]];
   }
+
   if (sql.startsWith("SELECT q.question_id, q.question_hash")) return [[]];
+
   if (sql.startsWith("SELECT d.document_id, d.user_id, d.title")) {
-    return [[{ document_id: 1, user_id: USER, title: "Guide", status: "ready" }]];
+    return [
+      [{ document_id: 1, user_id: USER, title: "Guide", status: "ready" }],
+    ];
   }
+
   if (sql.startsWith("SELECT l.*, actor.first_name")) {
     return [
       [
@@ -230,6 +314,7 @@ const fakeExecute = async (rawSql, params = []) => {
       ],
     ];
   }
+
   if (
     sql.includes(
       "COUNT(*) AS total FROM users WHERE role='admin' AND account_status='active'",
@@ -238,17 +323,22 @@ const fakeExecute = async (rawSql, params = []) => {
     const total = [...users.values()].filter(
       (user) => user.role === "admin" && user.account_status === "active",
     ).length;
+
     return [[{ total }]];
   }
+
   if (sql.startsWith("SELECT question_id, question_hash, title, content")) {
     return [[]];
   }
+
   if (sql.startsWith("SELECT a.answer_id, a.question_id, a.content")) {
     return [[]];
   }
+
   if (sql.includes("COUNT(*) AS total FROM moderation_audit_logs l")) {
     return [[{ total: 1 }]];
   }
+
   if (sql.startsWith("SELECT l.log_id, l.actor_id, l.target_type")) {
     return [
       [
@@ -268,55 +358,82 @@ const fakeExecute = async (rawSql, params = []) => {
       ],
     ];
   }
+
   if (sql.startsWith("SELECT r.report_id, r.target_type, r.target_id")) {
     return [[]];
   }
+
   if (sql.includes("COUNT(*) AS total FROM reports r")) {
     return [[{ total: 1 }]];
   }
+
   if (sql.startsWith("SELECT question_id, user_id FROM questions")) {
     const row = questions.get(params[0]);
     return [row ? [row] : []];
   }
+
   if (sql.startsWith("SELECT answer_id, user_id FROM answers")) {
     const row = answers.get(params[0]);
     return [row ? [row] : []];
   }
+
   // User detail totals.
-  if (sql.startsWith("SELECT COUNT(*) AS total FROM questions WHERE user_id=?")) {
+  if (
+    sql.startsWith("SELECT COUNT(*) AS total FROM questions WHERE user_id=?")
+  ) {
     const total = [...questions.values()].filter(
       (q) => q.user_id === params[0],
     ).length;
+
     return [[{ total }]];
   }
-  if (sql.startsWith("SELECT COUNT(*) AS total FROM answers a WHERE a.user_id=?")) {
+
+  if (
+    sql.startsWith("SELECT COUNT(*) AS total FROM answers a WHERE a.user_id=?")
+  ) {
     const total = [...answers.values()].filter(
       (a) => a.user_id === params[0],
     ).length;
+
     return [[{ total }]];
   }
+
   // Overview counts and lists.
   const statusCount = sql.match(
     /^SELECT COUNT\(\*\) AS total FROM reports WHERE status='(\w+)'$/,
   );
+
   if (statusCount) {
     const total = [...reports.values()].filter(
       (r) => r.status === statusCount[1],
     ).length;
+
     return [[{ total }]];
   }
-  if (/^SELECT COUNT\(\*\) AS total FROM (questions|answers|documents|users)\b/.test(sql)) {
+
+  if (
+    /^SELECT COUNT\(\*\) AS total FROM (questions|answers|documents|users)\b/.test(
+      sql,
+    )
+  ) {
     return [[{ total: 7 }]];
   }
+
   if (
     sql.startsWith("SELECT q.question_id, q.title, COUNT(r.report_id)") ||
     sql.startsWith("SELECT user_id, first_name, last_name, account_status")
   ) {
     return [[]];
   }
-  if (sql.startsWith("SELECT r.*, reporter.first_name")) return [[]];
+
+  // PostgreSQL advisory lock used to serialize admin changes.
+  if (sql === "SELECT pg_advisory_xact_lock(8462701)") {
+    return [[]];
+  }
+
   throw new Error(`Unexpected SQL in test: ${sql}`);
 };
+
 
 beforeEach(() => {
   db.execute = fakeExecute;
@@ -1127,12 +1244,16 @@ test("a role or account change that changes nothing is refused; re-suspending is
   assert.equal(extend.status, 200);
 });
 
-test("the last active administrator check reads the admins with a lock", async () => {
-  await setAccountState(OTHER_ADMIN, ADMIN, { state: "banned", reason: "Test" });
-  const countSql = queries.find((sql) =>
-    sql.includes("COUNT(*) AS total FROM users WHERE role='admin'"),
+test("the last active administrator check uses a transaction advisory lock", async () => {
+  await setAccountState(OTHER_ADMIN, ADMIN, {
+    state: "banned",
+    reason: "Test",
+  });
+
+  assert.ok(
+    queries.includes("SELECT pg_advisory_xact_lock(8462701)"),
+    "expected the transaction to acquire the admin-state advisory lock",
   );
-  assert.match(countSql, /FOR UPDATE$/);
 });
 
 test("a moderator cannot suspend or ban another moderator through a report; an admin can", async () => {
