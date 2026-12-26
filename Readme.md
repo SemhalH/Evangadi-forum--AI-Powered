@@ -2,7 +2,8 @@
 
 An intelligent, full-stack discussion platform that enhances the traditional Evangadi Forum with AI-powered features. Users can ask questions, share knowledge, discover relevant discussions, and interact with uploaded documents using AI.
 
-**Live Demo:** https://evangadi-forum-ai-powered-iota.vercel.app
+[**View Live Site**](https://evangadi-forum-ai-powered-iota.vercel.app)
+
 ## Features
 
 ### Forum Features
